@@ -39,6 +39,14 @@
 - **命中と被弾**　[PlayStation.Blog の近接戦闘に関する開発者の解説](https://blog.playstation.com/?p=370399)を参考に、命中の瞬間に刃の光、火花、反動、効果音を合わせました。三撃目や鬼の捕獲では吹き飛び、着地、起き上がりまでが一続きになります。敗北時は倒れた姿を映してから結果を表示します。
 - **光と動き**　刀身の反射、手裏剣の残光、濡れた路面の反射をシェーダーで描き、深度に応じた接触陰影、光のにじみ、色補正を加えています。端末の「視差効果を減らす」などの設定に応じてカメラの揺れやフラッシュを抑えます。
 
+## 斬撃音
+
+[三連斬りを4秒で聴き比べる](https://garashia.github.io/oni-no-toki/blade-ab.mp3)　前半2秒が旧版、後半2秒が新版です。両方とも同じ三連斬りで、周囲の音楽・環境音を外したゲームの Web Audio 出力です。
+
+空振りには風切り音、命中した瞬間には刃の食い込み、ヒットストップの終わりには刃が抜ける音を合わせています。初段は低く、返しは高く、回転斬りは裂ける音を長くしました。複数の敵に当たった場合も芯の音を一回にまとめ、時間を少しずらして追加の裂け音を鳴らします。
+
+[フロム・ソフトウェアのサウンドデザイナーへのインタビュー](https://careers.fromsoftware.jp/jp/interview_018.html)で紹介されたモーションの特徴を音へ反映する考え方と、[『Ghost of Tsushima』の剣戟音の制作記](https://bradleymeyer.com/wp-core/2022/09/10/test-3/)、[『ゴッド・オブ・ウォー』の斧音に関する開発者の分析](https://blog.playstation.com/2022/10/04/game-developers-explain-what-makes-god-of-war-2018s-combat-tick/)を参考にしました。本作では[CC0の録音7点](public/credits.txt)からセロリやキャベツが砕ける音、刃を研ぐ音などを加工し、合成した低音と重ねました。
+
 ## アバター
 
 初期状態は本作用の剣士です。タイトルの「アバター変更」から、同梱した VRoid Studio 旧ベータ版の [Vita](https://vroid.pixiv.help/hc/ja/articles/360014900113)（pixiv Inc.、CC0）を選択できます。プレビューは左右にドラッグして回転できます。選択後は × で閉じて「ゲーム開始」を押してください。
@@ -62,4 +70,4 @@ GitHub Pages の配信元は main ブランチの docs ディレクトリです�
 
 ルールと勝敗処理は src/rules.js、3D 描画は src/view.js、画面効果は src/post.js、斬撃と残像は src/impact.js、手裏剣は src/wheel.js、キャラクターは src/hero.js と src/oni.js、夜の街は src/street.js、音響は src/audio.js、入力と画面遷移は src/main.js にあります。企画段階で [Summer Engine の brainstorm-game](https://github.com/SummerEngine/summer/blob/main/library/skills/brainstorm-game/SKILL.md) の企画手順を用いました。ゲーム実行時には生成AIや外部APIを使用しません。
 
-タイトル背景は本作用にAIで生成したイラストです。標準の剣士、刀、鬼、影、背景の街並みと効果音はコードで生成します。Vita のモデルはテクスチャを軽量化して gzip 圧縮し、選択時のみ読み込みます。
+タイトル背景は本作用にAIで生成したイラストです。標準の剣士、刀、鬼、影、背景の街並みはコードで生成します。効果音には Web Audio による合成音と加工した録音を使用します。Vita のモデルはテクスチャを軽量化して gzip 圧縮し、選択時のみ読み込みます。

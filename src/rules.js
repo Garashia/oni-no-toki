@@ -142,7 +142,7 @@ export function game(onEvent=()=>{}){
     if(e.hp<=0){
       g.kills++;e.dying=.001;e.speed=0;
       if(skill==='star')g.starKills++;
-      emit('kill',{...e});
+      emit('kill',{...e,skill});
     }else emit(skill==='star'?'starhit':power>1?'heavy':'hit',{...e});
   }
   // The first press casts three independent orbiting blades. A second press
@@ -200,12 +200,14 @@ export function game(onEvent=()=>{}){
     const hit=p.pending;
     p.pending=null;
     const {skill,combo,burst}=hit,launch=skill==='launch',finisher=combo===2;
-    let hits=0,kills=0;
+    let hits=0,kills=0,lateral=0,air=false;
     emit('swing',hit);
     for(const e of g.enemies){
       const dx=e.x-p.x,ds=e.s-p.s,d=dist(p,e);
       if(e.hp<=0||d>(burst?7.7:finisher?3.65:3.25))continue;
       if(!burst&&!finisher&&d>1.55&&ds*Math.cos(p.face)-dx*Math.sin(p.face)<0)continue;
+      lateral+=dx;
+      if(e.y>.15)air=true;
       damage(e,burst?5:finisher||e.y>.15?2:1,skill,burst?14:finisher?9:2.15);
       if(launch){e.vy=7.9;e.y=.08;p.vy=6.9;p.y=.08}
       else if(e.y>.15){e.vy=finisher?-7:3.7;p.vy=finisher?-6:3.4}
@@ -214,7 +216,9 @@ export function game(onEvent=()=>{}){
     if(!hits)return;
     const heavy=burst||finisher||launch;
     impact(burst?.149:finisher?.121:launch?.095:kills?.084:.064,burst?.25:heavy?.16:.082,heavy,combo===1?-1:1);
-    if(kills&&heavy)emit('heavySound');
+    // Sparks and score are per enemy. Each swing has only one audible contact,
+    // even when a wide arc kills some targets and only staggers others.
+    emit('bladeHit',{skill,combo,burst,hits,kills,air,pan:clamp(lateral/hits/5,-.56,.56),freeze:g.hitstop});
   }
   function dash(vx,vs,mag){
     for(const e of g.enemies){

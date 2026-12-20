@@ -1,3 +1,5 @@
+import bladeWav from './edge.wav?inline'
+
 // The chant is keyed by the game clock. The backing percussion runs on the
 // audio clock, so a slow frame can't slow down or pile up the drum pattern.
 const scale = [0, 1, 5, 7, 8, 12]
@@ -5,12 +7,13 @@ const chant = [3, 4, 3, 2, 1, 0, 1, 3, 4, 0]
 const pitch = (n, root = 293.665) => root * 2 ** (n / 12)
 const unit = n => Math.max(0, Math.min(1, n || 0))
 const cooldowns = {
-  select: .055, slash: .055, hit: .062, kill: .09, heavy: .16,
+  select: .055, slash: .055, starKill: .09, ground: .16,
   starhit: .085, wheel: .12, tell: .115, claw: .085, evade: .18
 }
 
 export function createSound() {
-  let ctx, output, rain, rhythm, fx, bells, noise
+  let ctx, output, rain, rhythm, fx, bells, blades, noise
+  let edges, ready, lastCut = -1
   let muted = false, mode = 'menu', watching = false
   let tick = 0, foot = 0, nextTick = 0, nextFoot = 0, nextHeart = 0, nextDrip = 0
   let watchedAt = 0, warning = 0
@@ -51,7 +54,14 @@ export function createSound() {
       if (!ctx) {
         const Context = globalThis.AudioContext || globalThis.webkitAudioContext
         if (!Context) return
-        ctx = new Context()
+        ctx = new Context({ latencyHint: 'interactive' })
+        // All six 300 ms cuts are bundled with the module. Decode once per
+        // audio context. Until ready, or on decoder failure, use live synthesis.
+        const current = ctx
+        ready = Promise.resolve().then(() => {
+          const bytes = Uint8Array.from(atob(bladeWav.split(',')[1]), c => c.charCodeAt(0))
+          return current.decodeAudioData(bytes.buffer)
+        }).then(buffer => { if (ctx === current) edges = buffer }).catch(() => {})
         output = gain(ctx.destination, 0)
         const limiter = ctx.createDynamicsCompressor()
         limiter.threshold.value = -14
@@ -64,6 +74,20 @@ export function createSound() {
         rhythm = gain(limiter, 0)
         rain = gain(limiter, 0)
         bells = gain(fx, 1)
+
+        // Short asymmetric reflections from the two sides of the street.
+        // Keep the dry transient centered and the bass out of the reflections.
+        blades = gain(fx, 1)
+        for (const [seconds, side, level] of [[.047,-.79,.088],[.082,.73,.061]]) {
+          const delay = ctx.createDelay(.12), wall = ctx.createBiquadFilter()
+          delay.delayTime.value = seconds
+          wall.type = 'bandpass'
+          wall.frequency.value = 1190
+          wall.Q.value = .43
+          blades.connect(delay)
+          delay.connect(wall)
+          route(wall, gain(fx, level), side)
+        }
 
         // Reflections of the warning bells between the buildings.
         const echo = ctx.createDelay(1)
@@ -92,10 +116,11 @@ export function createSound() {
         mix()
       }
       if (ctx.state !== 'running') ctx.resume().catch(() => {})
+      return ready
     } catch {
       // Embedded browsers may deny audio entirely. All cues also have visuals.
       ctx?.close?.().catch(() => {})
-      ctx = null
+      ctx = edges = ready = null
     }
   }
 
@@ -160,52 +185,62 @@ export function createSound() {
     tone(t, f * 1.72, f * 1.69, length * .49, volume * .53, 'sine', bus, pan, .001)
     tone(t, f * 2.43, f * 2.35, length * .22, volume * .24, 'sine', bus, pan, .001)
   }
-  function cut(t, n) {
-    const side = n === 1 ? .72 : -.72
-    const width = [.09, .076, .146][n]
-    const sweep = arc(t, side, width)
-    noiseSweep(t, [740, 1460, 460][n], [5480, 7300, 3950][n], width * 1.6, .39, .76, fx, sweep, width * .37)
-    noiseSweep(t + width * .44, 4900, 195, width * 2.6, .3, .69, fx, sweep)
-    if (n === 0) {
-      // First cut: bright, short and level.
-      tone(t + .018, 1100, 470, .235, .065, 'triangle', fx, sweep)
-      steel(t + .033, 1380, .045, .29, .42)
-      tone(t + .04, 189, 67, .22, .13)
-    } else if (n === 1) {
-      // Reverse cut, with an ascending whistle and a second flick of the wrist.
-      tone(t, 495, 1780, .26, .068, 'triangle', fx, sweep, .036)
-      noiseSweep(t + .085, 3050, 820, .19, .24, 1.6, fx, -.39)
-      steel(t + .09, 1775, .046, .39, -.48)
-      tone(t, 123, 61, .235, .125)
-    } else {
-      // Wide descending cut: weight before the edge reaches its target.
-      tone(t, 236, 48, .46, .15, 'triangle', fx, 0, .029)
-      noiseSweep(t + .025, 1060, 160, .41, .42, .66, fx, sweep, .047)
-      steel(t + .061, 832, .061, .61, .34)
-    }
+  // This is the sound of moving air only. Cancelling the wind-up or
+  // missing the target must never trigger the snap, weight or blade release.
+  function cut(t, n, up = false) {
+    const lead = up ? .157 : [.096, .101, .218][n]
+    const side = up ? -.25 : n === 1 ? .68 : -.68
+    const sweep = arc(t, side, lead * 1.38)
+    noiseSweep(t, 370, up ? 2600 : 1670, lead + .11, .28, .69, fx, sweep, lead * .61)
+    noiseSweep(t + lead * .39, 3200, 490, lead + .095, .207, .87, fx, sweep, lead * .38)
+    if (n === 2) noiseSweep(t, 240, 980, .35, .26, .95, fx, sweep, .14)
   }
-  function impact(t, kind) {
-    const kill = kind === 'kill', heavy = kind === 'heavy'
-    // A finisher or a kill may be emitted alongside the ordinary hit.
-    const stacked = ['kill', 'hit', 'heavy', 'burst', 'starhit'].some(key =>
-      key !== kind && t - (last.get(key) ?? -1) < .055)
-    if (!stacked) {
-      noiseSweep(t, 5840, 1730, .071, .37, .78, fx, 0, .001)
-      noiseSweep(t + .008, 1690, 275, .195, .36, .75)
-      tone(t, 208, 48, .245, .185, 'triangle')
+  function slice(index, t, speed, volume, pan) {
+    const src = ctx.createBufferSource()
+    src.buffer = edges
+    src.playbackRate.value = speed
+    const amp = ctx.createGain()
+    amp.gain.value = volume
+    src.connect(amp)
+    route(amp, blades, pan)
+    src.start(t, index * .3, .3)
+  }
+  function bladeHit(t, hit) {
+    const {combo, burst, skill, pan, air, hits, kills, freeze} = hit
+    const spin = combo === 2, up = skill === 'launch', heavy = spin || burst
+    const side = combo === 1 ? -1 : 1
+    const rate = (burst ? .727 : spin ? .817 : up ? 1.15 : air ? 1.09 : combo ? 1.102 : .894)
+      * (.966 + Math.random() * .068)
+    const end = t + freeze
+    hush(t, freeze + .018)
+    if (edges) {
+      // Each attack gets one dense crack, then a separate pull-through when
+      // the blade starts moving again. Alternate takes on repeated slashes.
+      let take = heavy ? 3 : Math.floor(Math.random() * 3)
+      if (take === lastCut && !heavy) take = (take + 1) % 3
+      lastCut = take
+      slice(take, t, rate, heavy ? 1.18 : kills ? 1.045 : .954,
+        { t, from: pan - side * .14, to: pan + side * .14, duration: .122 })
+      const drag = burst ? .79 : heavy ? .68 : kills ? .54 : up ? .43 : combo ? .39 : .235
+      slice(4, end - .012, rate * (up ? 1.15 : .823), drag, pan * .46 + side * .31)
+      slice(5, end + .009, rate * (up ? 1.22 : combo === 1 ? .93 : .746), burst ? .28 : kills ? .17 : combo ? .15 : .084, side * .32)
+      if (hits > 1) {
+        const delay = Math.min(.048, .016 + hits * .007)
+        slice((take + 1) % 3, t + delay, rate * 1.1, .24 + Math.min(4, hits) * .043, -side * .44)
+      }
+    } else {
+      noiseSweep(t, 4700, 730, .126, .82, .62, fx, pan, .001)
+      noiseSweep(t + .013, 1900, 290, .187, .68, .74, fx, pan)
+      noiseSweep(end, 3600, 690, .21, .44, .78, fx, side * .31)
     }
-    if (heavy) {
-      hush(t, .125)
-      steel(t + .008, 960, .084, 1.18)
-      tone(t, 113, 42, .51, stacked ? .15 : .21)
-      noiseSweep(t + .117, 1060, 88, .75, .36, .64)
-      tone(t + .124, 88, 41, .62, .139)
-    } else if (kill) {
-      noiseSweep(t + .016, 958, 138, .63, .32, .83, fx, arc(t, -.39, .22))
-      tone(t + .022, 810, 156, .4, .057, 'triangle', bells)
-      steel(t + .056, 1120, .043, .5, .3)
-    } else if (!stacked) {
-      tone(t, 1180, 820, .145, .065, 'sine', fx, 0, .001)
+    tone(t, heavy ? 118 : 156, heavy ? 43 : 61, heavy ? .38 : .21, heavy ? .31 : .17, 'sine', fx, 0, .001)
+    if (kills || heavy) {
+      noiseSweep(t + .01, 580, 110, .43, .43, .8)
+      tone(end, 92, 46, .36, heavy ? .145 : .071)
+    }
+    if (burst) {
+      steel(end + .016, 805, .052, 1.02, side * .36)
+      noiseSweep(end, 2230, 120, .75, .41, .62, fx, arc(end, -.62, .25))
     }
   }
   function combatAmbience(t, state) {
@@ -324,6 +359,7 @@ export function createSound() {
     // A single wide attack can hit a crowd on the very same frame.
     if (t - (last.get(name) ?? -1) < (cooldowns[name] || 0)) return
     last.set(name, t)
+    if (name === 'bladeHit') return bladeHit(t, param)
     const n = Math.max(0, Math.min(2, param | 0))
     switch (name) {
       case 'select':
@@ -362,30 +398,21 @@ export function createSound() {
         cut(t, n)
         break
       case 'launch':
-      case 'burst': {
-        const special = name === 'burst', up = name === 'launch'
-        const side = param % 2 ? -.47 : .47
-        const f = up ? 1520 : 840
-        const len = special ? .5 : .35
-        noiseSweep(t, 630, 5700, len * .74, .38, .85, fx, side, .042)
-        noiseSweep(t + .04, 5400, 280, len, .31, .7, fx, -side)
-        tone(t + .032, f, f * (up ? 1.85 : .73), len * 1.42, .075, 'triangle', bells, -side)
-        tone(t + .05, 154, up ? 252 : 45, len, .16)
-        if (special) {
-          bell(t + .075, 440, .15, 1.78)
-          noiseSweep(t + .07, 2250, 120, 1.18, .49, .6)
-          tone(t + .075, 102, 36, .86, .29)
-        }
+        cut(t, n, true)
         break
-      }
+      case 'burst':
+        cut(t, n)
+        bell(t, 440, .064, .66)
+        break
       case 'dash':
         noiseSweep(t, 240, 2100, .35, .49, .85, fx, 0, .062)
         tone(t, 178, 48, .31, .125)
         break
-      case 'hit':
-      case 'kill':
-      case 'heavy':
-        impact(t, name)
+      case 'ground':
+        hush(t, .115)
+        stomp(t, 1.42, 0, fx)
+        noiseSweep(t + .012, 880, 95, .62, .46, .64)
+        tone(t, 109, 42, .49, .23)
         break
       case 'wheel':
         spin = 0
@@ -394,6 +421,11 @@ export function createSound() {
         noiseSweep(t, 740, 4940, .34, .325, 1.05, fx, arc(t, -.78, .16), .062)
         tone(t + .018, 620, 1420, .36, .058, 'triangle', fx, .5)
         break
+      case 'starKill':
+        if (edges) slice(4, t, 1.28, .44, spin % 2 ? .21 : -.21)
+        tone(t, 156, 55, .24, .12)
+        // A thrown blade keeps its higher metallic tick, even on a kill.
+        // fall through
       case 'starhit': {
         const side = spin % 2 ? .45 : -.45
         steel(t, 1440 + (spin % 3) * 115, .047, .221, side, fx)

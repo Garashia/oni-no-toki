@@ -156,3 +156,25 @@ https://vroid.pixiv.help/hc/ja/articles/360014900113
 https://creativecommons.org/publicdomain/zero/1.0/
 Model via https://github.com/madjin/vrm-samples/blob/e16eb187100149a315ad92c3c9968f1d5baa6c7d/vroid/beta/Vita.vrm
 Textures optimized and VRM gzip-compressed for the web.
+
+Blade impact recordings
+The edited samples in src/edge.wav and the new impacts in blade-ab.mp3 use
+the following recordings from Freesound, published under CC0 1.0.
+https://creativecommons.org/publicdomain/zero/1.0/
+Excerpts were trimmed, filtered, retimed, mixed with synthesized audio and
+layered for this game's strikes. No recordings were taken from other games.
+
+Crunch — dev9998
+https://freesound.org/people/dev9998/sounds/719966/
+Lettuce Ripping - Senn K6 SD 788T.WAV — lunchmoney
+https://freesound.org/people/lunchmoney/sounds/382042/
+Cabbage being chopped 2.wav — MessyAcousticApocalypse666
+https://freesound.org/people/MessyAcousticApocalypse666/sounds/594781/
+SharpeningBlade.wav — Sclolex
+https://freesound.org/people/Sclolex/sounds/236008/
+Knife-Blade Sharpen — VaruVara
+https://freesound.org/people/VaruVara/sounds/740352/
+Watermelon_Squelch5.wav — lolamadeus
+https://freesound.org/people/lolamadeus/sounds/159668/
+Watermelon_Crack1.wav — lolamadeus
+https://freesound.org/people/lolamadeus/sounds/159649/

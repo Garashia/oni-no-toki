@@ -108,8 +108,12 @@ function note(text,duration=1.2){
   $('#notice').textContent=text;tipUntil=g.time+duration;
 }
 function event(name,data,state){
-  const cue={ground:'heavy',heavySound:'heavy',volley:'wheel'}[name]||name;
-  if(name!=='swing')sound.play(cue,name==='claw'?data.strike:typeof data==='number'?data:0);
+  if(name==='bladeHit')sound.play(name,data);
+  else if(name==='kill'){
+    if(data.skill==='star')sound.play('starKill');
+  }else if(!['swing','hit','heavy'].includes(name)){
+    sound.play(name==='volley'?'wheel':name,name==='claw'?data.strike:typeof data==='number'?data:0);
+  }
   stage.event(name,data,state);
   if(name==='caught')note('見つかった　−1',1.3);
   if(name==='hurt')note(state.lastDamage==='slam'?'叩きつけ　−1':'被弾　−1',.58);

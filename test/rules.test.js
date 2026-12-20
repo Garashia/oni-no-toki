@@ -193,3 +193,50 @@ test('Time and capture end the game independently',()=>{
   const b=atStop();b.p.hp=1;step(b,20,attack);assert.equal(b.result,'caught');
   assert.equal(grade(36),'SSS');
 });
+
+test('A missed or dash-cancelled cut never triggers a contact sound',()=>{
+  for(const cancel of [false,true]){
+    const events=[],s=game(k=>events.push(k));
+    if(cancel)s.enemies[0].s=1.5;
+    step(s,1,{slash:true});
+    if(cancel)step(s,1,{dash:true});
+    step(s,34);
+    assert.ok(events.includes('slash'));
+    assert.equal(events.includes('swing'),!cancel);
+    assert.equal(events.includes('bladeHit'),false);
+  }
+});
+
+test('A mix of kills and wounds has a single contact cue in sync with hitstop',()=>{
+  const hits=[],s=game((key,cue,state)=>{
+    if(key==='bladeHit')hits.push({...cue,hold:state.hitstop});
+  });
+  s.enemies.splice(2);
+  Object.assign(s.enemies[0],{s:1.5,hp:1});
+  Object.assign(s.enemies[1],{s:1.75,x:1.25,hp:2});
+  step(s,1,{slash:true});
+  assert.equal(hits.length,0);
+  step(s,16);
+  assert.equal(hits.length,1);
+  const hit=hits[0];
+  assert.equal(hit.hits,2);assert.equal(hit.kills,1);
+  assert.ok(hit.pan>0);assert.equal(hit.freeze,hit.hold);assert.equal(hit.freeze,.084);
+});
+
+test('Three attacks report their distinct timings and shuriken kills stay separate',()=>{
+  const hits=[],skills=[],s=game((key,cue)=>{
+    if(key==='bladeHit')hits.push([cue.combo,cue.freeze]);
+    if(key==='kill')skills.push(cue.skill);
+  });
+  Object.assign(s.enemies[0],{s:1.32,hp:4});
+  until(s,()=>s.kills>0,{slash:true});
+  assert.deepEqual(hits,[[0,.064],[1,.064],[2,.121]]);
+  assert.deepEqual(skills,['slash']);
+  const t=atStop((key,cue)=>{
+    if(key==='bladeHit')hits.push(cue);
+    if(key==='kill')skills.push(cue.skill);
+  });
+  Object.assign(t.enemies[0],{s:1.5,hp:1});
+  step(t,70,{wheel:true});
+  assert.equal(hits.length,3);assert.deepEqual(skills,['slash','star']);
+});
