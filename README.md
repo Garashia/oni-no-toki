@@ -114,3 +114,9 @@ GitHub Pages の配信元は main ブランチの docs ディレクトリです�
 ルールと勝敗処理は src/rules.js、3D 描画は src/view.js、画面効果は src/post.js、斬撃と残像は src/impact.js、手裏剣は src/wheel.js、キャラクターは src/hero.js と src/oni.js、夜の街は src/street.js、音響は src/audio.js、入力と画面遷移は src/main.js にあります。企画段階で [Summer Engine の brainstorm-game](https://github.com/SummerEngine/summer/blob/main/library/skills/brainstorm-game/SKILL.md) の企画手順を用いました。ゲーム実行時には生成AIや外部APIを使用しません。
 
 タイトル背景は本作用にAIで生成したイラストです。標準の剣士、刀、鬼、影、背景の街並みはコードで生成します。効果音には Web Audio による合成音と加工した録音を使用します。Vita のモデルはテクスチャを軽量化して gzip 圧縮し、選択時のみ読み込みます。
+
+## 制作について / AI-generated project
+
+本プロジェクトは、Garashia の指示に基づき、ChatGPT（OpenAI）が生成・実装しました。
+
+This project was generated and developed by ChatGPT (OpenAI) following Garashia's directions.
