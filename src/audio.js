@@ -209,38 +209,35 @@ export function createSound() {
     const {combo, burst, skill, pan, air, hits, kills, freeze} = hit
     const spin = combo === 2, up = skill === 'launch', heavy = spin || burst
     const side = combo === 1 ? -1 : 1
-    const rate = (burst ? .727 : spin ? .817 : up ? 1.15 : air ? 1.09 : combo ? 1.102 : .894)
+    const rate = (burst ? .94 : spin ? .98 : up ? 1.14 : air ? 1.1 : combo ? 1.096 : 1.01)
       * (.966 + Math.random() * .068)
     const end = t + freeze
     hush(t, freeze + .018)
     if (edges) {
-      // Each attack gets one dense crack, then a separate pull-through when
+      // Keep the cut continuous through the hold. Fade to a light scrape when
       // the blade starts moving again. Alternate takes on repeated slashes.
       let take = heavy ? 3 : Math.floor(Math.random() * 3)
       if (take === lastCut && !heavy) take = (take + 1) % 3
       lastCut = take
-      slice(take, t, rate, heavy ? 1.18 : kills ? 1.045 : .954,
+      slice(take, t, rate, heavy ? 1.19 : kills ? 1.035 : .992,
         { t, from: pan - side * .14, to: pan + side * .14, duration: .122 })
-      const drag = burst ? .79 : heavy ? .68 : kills ? .54 : up ? .43 : combo ? .39 : .235
-      slice(4, end - .012, rate * (up ? 1.15 : .823), drag, pan * .46 + side * .31)
-      slice(5, end + .009, rate * (up ? 1.22 : combo === 1 ? .93 : .746), burst ? .28 : kills ? .17 : combo ? .15 : .084, side * .32)
+      const drag = burst ? .28 : heavy ? .25 : kills ? .195 : up ? .16 : combo ? .145 : .118
+      slice(4, end - .032, rate * (up ? 1.15 : 1.09), drag, pan * .46 + side * .31)
+      slice(5, end - .018, rate * (up ? 1.22 : combo === 1 ? 1.11 : .93), burst ? .228 : kills ? .195 : combo ? .15 : .119, side * .32)
       if (hits > 1) {
         const delay = Math.min(.048, .016 + hits * .007)
-        slice((take + 1) % 3, t + delay, rate * 1.1, .24 + Math.min(4, hits) * .043, -side * .44)
+        slice(4, t + delay, rate * 1.16, .1 + Math.min(4, hits) * .023, -side * .44)
       }
     } else {
       noiseSweep(t, 4700, 730, .126, .82, .62, fx, pan, .001)
       noiseSweep(t + .013, 1900, 290, .187, .68, .74, fx, pan)
       noiseSweep(end, 3600, 690, .21, .44, .78, fx, side * .31)
     }
-    tone(t, heavy ? 118 : 156, heavy ? 43 : 61, heavy ? .38 : .21, heavy ? .31 : .17, 'sine', fx, 0, .001)
-    if (kills || heavy) {
-      noiseSweep(t + .01, 580, 110, .43, .43, .8)
-      tone(end, 92, 46, .36, heavy ? .145 : .071)
-    }
+    noiseSweep(t + .019, 2350, 396, heavy ? .291 : .18, .31, 1.1, fx, pan, .019)
+    tone(t + .004, 228, 116, .13, heavy ? .11 : .062, 'sine', fx, pan, .008)
     if (burst) {
       steel(end + .016, 805, .052, 1.02, side * .36)
-      noiseSweep(end, 2230, 120, .75, .41, .62, fx, arc(end, -.62, .25))
+      noiseSweep(end, 3130, 590, .49, .24, .62, fx, arc(end, -.62, .25))
     }
   }
   function combatAmbience(t, state) {
@@ -422,7 +419,7 @@ export function createSound() {
         tone(t + .018, 620, 1420, .36, .058, 'triangle', fx, .5)
         break
       case 'starKill':
-        if (edges) slice(4, t, 1.28, .44, spin % 2 ? .21 : -.21)
+        if (edges) slice(4, t, 1.28, .30, spin % 2 ? .21 : -.21)
         tone(t, 156, 55, .24, .12)
         // A thrown blade keeps its higher metallic tick, even on a kill.
         // fall through

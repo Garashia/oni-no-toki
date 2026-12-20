@@ -158,8 +158,10 @@ Model via https://github.com/madjin/vrm-samples/blob/e16eb187100149a315ad92c3c99
 Textures optimized and VRM gzip-compressed for the web.
 
 Blade impact recordings
-The edited samples in src/edge.wav and the new impacts in blade-ab.mp3 use
-the following recordings from Freesound, published under CC0 1.0.
+The live mix (src/edge.wav and the second half of slash-ab.mp3) uses the
+lettuce, both blade recordings and Watermelon_Squelch5. The earlier mix
+(first half of slash-ab.mp3 and second half of blade-ab.mp3) uses all seven
+recordings below. All seven are from Freesound, published under CC0 1.0.
 https://creativecommons.org/publicdomain/zero/1.0/
 Excerpts were trimmed, filtered, retimed, mixed with synthesized audio and
 layered for this game's strikes. No recordings were taken from other games.

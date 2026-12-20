@@ -41,11 +41,11 @@
 
 ## 斬撃音
 
-[三連斬りを4秒で聴き比べる](https://garashia.github.io/oni-no-toki/blade-ab.mp3)　前半2秒が旧版、後半2秒が新版です。両方とも同じ三連斬りで、周囲の音楽・環境音を外したゲームの Web Audio 出力です。
+[三連斬りを4秒で聴き比べる](https://garashia.github.io/oni-no-toki/slash-ab.mp3)　前半2秒が旧版、後半2秒が新版です。両方とも同じ三連斬りで、周囲の音楽・環境音を外したゲームの Web Audio 出力です。
 
-空振りには風切り音、命中した瞬間には刃の食い込み、ヒットストップの終わりには刃が抜ける音を合わせています。初段は低く、返しは高く、回転斬りは裂ける音を長くしました。複数の敵に当たった場合も芯の音を一回にまとめ、時間を少しずらして追加の裂け音を鳴らします。
+空振りには風切り音、命中した瞬間には刃の食い込み、ヒットストップの終わりには刃が抜ける音を合わせています。硬い打音を削り、刃の擦れる音を初段では短く、返しでは高く、回転斬りでは長く残しました。複数の敵に当たった場合も命中音は一振りに一回とし、少し遅らせて薄く擦過音を重ねています。
 
-[フロム・ソフトウェアのサウンドデザイナーへのインタビュー](https://careers.fromsoftware.jp/jp/interview_018.html)で紹介されたモーションの特徴を音へ反映する考え方と、[『Ghost of Tsushima』の剣戟音の制作記](https://bradleymeyer.com/wp-core/2022/09/10/test-3/)、[『ゴッド・オブ・ウォー』の斧音に関する開発者の分析](https://blog.playstation.com/2022/10/04/game-developers-explain-what-makes-god-of-war-2018s-combat-tick/)を参考にしました。本作では[CC0の録音7点](public/credits.txt)からセロリやキャベツが砕ける音、刃を研ぐ音などを加工し、合成した低音と重ねました。
+[フロム・ソフトウェアのサウンドデザイナーへのインタビュー](https://careers.fromsoftware.jp/jp/interview_018.html)で紹介されたモーションの特徴を音へ反映する考え方と、[『Ghost of Tsushima』の剣戟音の制作記](https://bradleymeyer.com/wp-core/2022/09/10/test-3/)、[『ゴッド・オブ・ウォー』の斧音に関する開発者の分析](https://blog.playstation.com/2022/10/04/game-developers-explain-what-makes-god-of-war-2018s-combat-tick/)を参考にしました。現在の斬撃には[CC0の録音4点](public/credits.txt)から、レタスを裂く音、スイカの果肉の音と刃を研ぐ音を加工して使っています。
 
 ## アバター
 
