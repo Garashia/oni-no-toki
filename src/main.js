@@ -63,7 +63,7 @@ panel.onclick=e=>{
 $('#closePanel').onclick=$('#got').onclick=dismiss;
 $('#guide').onclick=$('#pauseGuide').onclick=()=>{sound.unlock();sound.play('select');dialog('manual','遊び方','HOW TO PLAY')};
 const engine=()=>import('./view.js').then(m=>view=m);
-const unsupported='WebGL 2 が利用できません。ブラウザのハードウェアアクセラレーションを有効にして、ページを再読み込みしてください。';
+const unsupported='ゲームの描画を開始できませんでした。通信状態を確認して、ブラウザを再読み込みしてください。';
 $('#avatar').onclick=async()=>{
   if(busy)return;
   sound.unlock();sound.play('select');
@@ -174,6 +174,7 @@ function hud(){
   $('#order').textContent=red?'止まれ':warn?'停止準備':'進め';
   $('#chant').className=red?'watch':warn?'warn':'';
   for(let j=0;j<line.length;j++)line[j].className=red||g.beat>j?'lit':g.beat===j?'now':'';
+  $('#meter').style.setProperty('--perfect', (32/g.turn)+'%');
   $('#meter i').style.transform='scaleX('+(red?1:g.clock/g.turn)+')';
   $('#injury').style.opacity=g.flash;
   $('#danger').style.opacity=g.warning;
@@ -189,6 +190,7 @@ const binds={KeyJ:'slash',KeyK:'launch',Space:'dash',ShiftLeft:'dash',ShiftRight
 const moves=['KeyW','ArrowUp','KeyS','ArrowDown','KeyA','ArrowLeft','KeyD','ArrowRight'];
 function mark(code){keys.add(code);if(binds[code])queue.add(binds[code])}
 window.addEventListener('keydown',e=>{
+  if(sheet==='pauseMenu' && e.code==='KeyP'&&!e.repeat){e.preventDefault();resume();return}
   if(panel.open||busy)return;
   if(mode==='home'){
     const list=all('#choices button'),at=list.indexOf(document.activeElement);
@@ -242,6 +244,9 @@ function frame(now){
     sound.update(dt,{watching:g.watching,warning:g.warning,speed:g.watching?0:p.speed,progress:p.s});
     stage.draw(g,dt);hud();
     if(g.result)finish();
+  }else if(mode==='end'&&!sheet && g.catchTime>0){
+    g.time+=dt;g.catchTime=Math.max(.4,g.catchTime-dt);g.shake*=.9;
+    stage.draw(g,dt);
   }else if(sheet==='selectAvatar'&&view){
     try{view.preview(dt,drag);drag=0}catch(e){console.error(e);explain('表示エラー',unsupported)}
   }

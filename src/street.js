@@ -33,7 +33,7 @@ function neon(c, color, x, y, radius, intensity = 1) {
   c.globalAlpha = 1
 }
 
-function storefronts(rand) {
+export function storefronts(rand) {
   const fronts = texture(N*W, H, c => {
     const rect = (color,x,y,w,h) => { c.fillStyle = color; c.fillRect(x,y,w,h) }
     for (let i=0; i<N; i++) {

@@ -134,3 +134,23 @@ body[data-view="game"] #full{display:none}
 #notice{bottom:12%}
 @media(pointer:coarse),(max-width:760px){#notice{bottom:33%}}
 @media(max-height:545px) and (orientation:landscape){#notice{bottom:15%}}
+#meter{position:relative}
+#meter::after{position:absolute;content:'';right:0;top:-2px;height:7px;width:var(--perfect,6%);background:#ffd87b8c;border-left:2px solid #fff2ae;box-shadow:0 0 8px #ffbd4580}
+.watch #meter::after{display:none}
+@media (orientation:landscape) and (max-height:600px){
+  dialog:has(#summary:not([hidden])),dialog:has(#pauseMenu:not([hidden])),dialog:has(#selectAvatar:not([hidden])){
+    padding:14px 24px;max-height:96dvh;width:min(91vw,638px)
+  }
+  dialog:has(#summary:not([hidden])) h2,dialog:has(#pauseMenu:not([hidden])) h2,dialog:has(#selectAvatar:not([hidden])) h2{font-size:22px;margin:2px 0 7px}
+  .eyebrow{font-size:10px}
+  #summary .lead,#pauseMenu .lead,#selectAvatar .lead{font-size:14px;margin:0 0 6px;line-height:1.55}
+  #totals{display:grid;grid-template-columns:1fr 1fr;gap:0 21px}
+  #totals div{font-size:14px;padding:5px 0}#totals b{font-size:18px}
+  #totals div:last-child{grid-column:1/-1}
+  .primary,.plain{min-height:35px;margin-top:8px;font-size:16px}
+  #selectAvatar .preview{float:left;width:43%;margin:0 17px 0 0}
+  #portrait{height:min(64vh,238px)}
+  .avatars{display:flex;flex-direction:column;gap:0}
+  #openFile{width:calc(57% - 17px);font-size:14px}
+  #selectAvatar .note{font-size:11px;line-height:1.45}
+}

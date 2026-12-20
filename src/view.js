@@ -3,6 +3,7 @@ import {createHero} from './hero.js';
 import {createStreet} from './street.js';
 import {createShade,createWatcher} from './oni.js';
 
+import {cpuRenderer} from './canvas.js';
 const TAU=Math.PI*2;
 const ease=(a,b,t)=>a+(b-a)*(1-Math.exp(-t));
 const rand=()=>Math.random()-.5;
@@ -12,13 +13,14 @@ function lights(scene){
   scene.add(key,edge,new T.HemisphereLight(0xf6f6ff,0x8488ee,1.35));
 }
 function renderer(canvas){
-  const gl=new T.WebGLRenderer({canvas,alpha:true,antialias:true,powerPreference:'high-performance'});
-  return gl;
+  const options={alpha:true,antialias:true,powerPreference:'high-performance'};
+  const context=canvas.getContext('webgl2',options);
+  return context?new T.WebGLRenderer({canvas,context,...options}):cpuRenderer(canvas);
 }
 function resize(gl,cam,quality=1.4){
   const c=gl.domElement;
   const w=c.clientWidth||1,h=c.clientHeight||1;
-  const ratio=Math.min(devicePixelRatio,quality,Math.sqrt(2460000/w/h));
+  const ratio=Math.min(devicePixelRatio,quality,Math.sqrt((gl.play?855000:2460000)/w/h));
   if(c.width!==Math.floor(w*ratio)||c.height!==Math.floor(h*ratio)){
     gl.setSize(w*ratio,h*ratio,false);cam.aspect=w/h;cam.updateProjectionMatrix();
   }
@@ -38,7 +40,8 @@ export function preview(dt,drag=0){
   hero.root.position.set(0,0,0);
   angle+=drag;
   hero.root.visible=true;hero.root.rotation.y=angle;hero.update(dt,{action:'idle'});
-  previewGL.render(previewScene,previewCamera);
+  if(previewGL.renderPortrait)previewGL.renderPortrait(previewCamera,hero.root);
+  else previewGL.render(previewScene,previewCamera);
 }
 export async function avatar(file){
   if(file)await hero.loadVRM(file);else hero.reset();
@@ -102,7 +105,7 @@ function effects(scene){
     parts.length=n;spark.count=n;spark.instanceMatrix.needsUpdate=true;
     if(spark.instanceColor)spark.instanceColor.needsUpdate=true;
   }
-  return {update,event,clear(){parts.length=0;for(const a of arcs)a.visible=false}};
+  return {arcs,parts,update,event,clear(){parts.length=0;for(const a of arcs)a.visible=false}};
 }
 let engine;
 export function prepare(){
@@ -110,7 +113,7 @@ export function prepare(){
   const gl=renderer(document.querySelector('#world'));
   const scene=new T.Scene(),cam=new T.PerspectiveCamera(54,1,.09,250);
   lights(scene);
-  const street=createStreet(scene),watcher=createWatcher(),fx=effects(scene);
+  const street=gl.play?()=>{}:createStreet(scene),watcher=createWatcher(),fx=effects(scene);
   const mat=new T.MeshBasicMaterial({map:paintShadow(),transparent:true,depthWrite:false});
   const shadow=()=>{
     const mesh=new T.Mesh(new T.PlaneGeometry(2.1,1.48),mat);
@@ -131,7 +134,7 @@ export function prepare(){
     return {shade,mark,danger,hpBar};
   });
   const calm=matchMedia('(prefers-reduced-motion: reduce)').matches;
-  let quality=1.38,frames=0,lag=0;
+  let quality=gl.play?1:1.38,frames=0,lag=0;
   function reset(){
     scene.add(hero.root);hero.root.visible=true;hero.root.rotation.y=0;
     fx.clear();cam.position.set(0,3.3,5.4);frames=0;lag=0;
@@ -181,7 +184,8 @@ export function prepare(){
     cam.lookAt(p.x*.7,1.2+p.y*.32,-p.s-4.2);
     const fov=ease(cam.fov,(mobile?63:54)+(calm?0:p.act==='dash'?8:-g.warning*2),dt*8);
     if(Math.abs(fov-cam.fov)>.01){cam.fov=fov;cam.updateProjectionMatrix()}
-    gl.render(scene,cam);
+    if(gl.play)gl.play(cam,g,hero,watcher,mob,fx);
+    else gl.render(scene,cam);
   }
   engine={draw,reset,event:fx.event};reset();return engine;
 }
