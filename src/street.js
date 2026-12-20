@@ -106,7 +106,7 @@ export function storefronts(rand) {
       rect('#0d1427',5,615,W-10,5)
       for (let a=18; a<W; a+=89) neon(c,col,a,598,160,.13)
       rect('#091227',0,741,W,27)
-      if(i%2===0){
+      if(i===4){
         rect('#a3adc6',W-90,644,60,96)
         rect('#152c46',W-87,648,54,45)
         for(let j=0;j<3;j++)for(let n=0;n<6;n++){
@@ -115,6 +115,29 @@ export function storefronts(rand) {
         }
         rect('#db3546',W-87,695,54,8); rect(ink,W-75,721,34,10)
         neon(c,'#54ceff',W-60,665,140,.32)
+      }
+      // Decals, price tickets, scuffs and water stains along each entry.
+      rect('#0608199d',17,620,W-34,9)
+      rect('#0a0c1cc4',12,729,W-24,14)
+      const dirt=c.createLinearGradient(0,645,0,741)
+      dirt.addColorStop(0,'#0b122200');dirt.addColorStop(1,'#030719b2')
+      rect(dirt,2,645,W-4,97)
+      for(let a=0;a<38;a++){
+        const x=rand()*W
+        rect('#03071638',x,618,1+rand()*3,6+rand()*89)
+      }
+      for(let a=0;a<5;a++){
+        if((i+2*a)%4===1 || (i+a)%3===2)continue
+        const x=33+64*a,y=684+(a+i)%4*5
+        rect('#172332',x,y,32,27)
+        rect(a%2?'#998e86':'#732337',x+1,y+1,30,25)
+        for(let n=0;n<4;n++)rect(a%2?'#242e40':'#c6aa8e',x+5,y+5+n*5,21-(n%3)*3,2)
+      }
+      if(i%3===0){
+        c.save();c.translate(127,677);c.rotate(-.18)
+        rect('#b1a489',-39,-13,78,25)
+        c.fillStyle='#642136';c.font='bold 17px '+font;c.fillText('一時閉鎖',0,6)
+        c.restore()
       }
       // Wall-mounted vents, service hatches, and rain pipes.
       for (let n=0; n<2; n++) {
@@ -152,7 +175,7 @@ export function storefronts(rand) {
       c.textBaseline='middle'
       c.font='900 17px '+font; c.fillStyle=ink
       c.fillText('第  '+(i+1)+'  区',80,50)
-      c.fillText('営業中',80,525)
+      c.fillText(['奉納','修理受付','東都','炭火焼','処方箋','上映中','本店','商店街'][i],80,525)
       const line = 420/chars.length
       c.font='900 '+Math.min(105,line-5)+'px '+(i%2?font:serif)
       c.fillStyle=i%3===0?'#fff4cc':i%3===1?'#beffff':'#ffd1cb'
@@ -271,6 +294,54 @@ function addSky(scene,uniforms){
   scene.add(sky)
 }
 
+// Displaced paving, utility covers and road damage. Kept in a separate
+// material map so the neon reflections can respond to its surface relief.
+function paving(rand){
+  const map=texture(768,2048,(c,w,h)=>{
+    c.fillStyle='#808080';c.fillRect(0,0,w,h)
+    for(let i=0;i<65;i++){
+      let x=rand()*w,y=rand()*h
+      const angle=rand()*Math.PI*2
+      c.beginPath();c.moveTo(x,y)
+      for(let j=0;j<14;j++){
+        x+=Math.cos(angle)*5+rand()*11-5.5;y+=Math.sin(angle)*6+rand()*11-5.5
+        c.lineTo(x,y)
+      }
+      c.lineWidth=3;c.strokeStyle='#37373755';c.stroke()
+      c.lineWidth=.95;c.strokeStyle='#181818d0';c.stroke()
+    }
+    for(let i=0;i<6;i++){
+      const x=i%2===0?214:552,y=110+320*i
+      c.save();c.translate(x,y)
+      for(const [r,tint] of [[26,'#161616'],[25,'#a2a2a2'],[23,'#373737'],[21,'#6b6b6b'],[19,'#303030']]){
+        c.beginPath();c.arc(0,0,r,0,Math.PI*2);c.fillStyle=tint;c.fill()
+      }
+      for(let j=0;j<16;j++){
+        c.rotate(Math.PI/8)
+        c.fillStyle='#929292';c.fillRect(-1,11,2,6)
+        c.fillStyle='#777';c.fillRect(0,5,1.5,4)
+      }
+      c.restore()
+    }
+    for(let y=57;y<h;y+=289){
+      for(const x of [33,w-51]){
+        c.fillStyle='#131313';c.fillRect(x,y,18,42)
+        c.fillStyle='#777'
+        for(let j=0;j<10;j++)c.fillRect(x,y+2+j*4,18,1.5)
+      }
+    }
+    // Two chevrons and a scuffed speed limit stencilled into a lane.
+    c.fillStyle='#d3d3d3';c.font='900 68px sans-serif'
+    c.save();c.translate(220,646);c.scale(1,1.8);c.fillText('30',-38,0);c.restore()
+    for(let y of [266,319]){
+      c.beginPath();c.moveTo(501,y);c.lineTo(548,y-22);c.lineTo(595,y)
+      c.strokeStyle='#d7d7d7';c.lineWidth=13;c.stroke()
+    }
+  },true)
+  map.colorSpace=THREE.NoColorSpace
+  return map
+}
+
 function addRoad(scene,uniforms){
   const road = new THREE.Mesh(new THREE.PlaneGeometry(12,229),new THREE.ShaderMaterial({
     uniforms,
@@ -281,13 +352,33 @@ function addRoad(scene,uniforms){
         gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);
       }`,
     fragmentShader:`
-      uniform sampler2D grain, reflection;
+      uniform sampler2D grain, reflection, paving;
+      uniform vec3 impact;
       uniform float clock, alert;
       uniform vec3 mist;
       varying vec3 world;
       float line(float x,float center,float width){
         float t=abs(x-center)-width;
         return 1.-smoothstep(-.014,.014,t);
+      }
+      // A jittered rain impact in each square. Derive a signed normal
+      // perturbation from the expanding crest and the trailing ring.
+      vec3 rainRing(vec2 q,float t){
+        q=mat2(.843,.538,-.538,.843)*q;
+        vec2 key=floor(q);
+        vec3 seed=fract(key.xyx*vec3(.1031,.1030,.0973));
+        seed+=dot(seed,seed.yxz+33.33);
+        seed=fract((seed.xxy+seed.yzz)*seed.zyx);
+        float life=t*(.64+seed.y*.58)+seed.z*5.72;
+        vec2 shift=fract(seed.xy+floor(life)*vec2(.35,.62));
+        vec2 d=fract(q)-.5-(shift-.5)*.48;
+        float phase=fract(life);
+        float radius=length(d);
+        float edge=radius-phase*(.18+seed.x*.125);
+        float f=(1.-phase)*(1.-smoothstep(.15,.253,radius))*smoothstep(.13,.36,seed.z);
+        float ring=(1.-smoothstep(.003,.024,abs(edge)))*f;
+        float tail=(1.-smoothstep(.004,.016,abs(edge+.058)))*f;
+        return vec3(d*(ring-tail)/max(radius,.02),ring+.57*tail);
       }
       void main(){
         vec3 ray=world-cameraPosition;
@@ -296,17 +387,21 @@ function addRoad(scene,uniforms){
         vec3 grit=texture2D(grain,p*.27).rgb;
         vec3 puddle=texture2D(grain,p*vec2(.069,.125)).rgb;
         vec3 noise=texture2D(grain,p*vec2(.049,.23)+clock*.013).rgb;
-        float wet=smoothstep(.27,.74,.68*puddle.b+.32*grit.b);
-        float rough=(.66-wet*.46)*(.2+.8*smoothstep(2.,12.,dist));
-        float dx=ray.x+(grit.g-.5)*.38+(puddle.b-.5)*.14;
+        vec3 micro=texture2D(grain,p*.653).rgb;
+        float wet=smoothstep(.404,.585,.76*puddle.b+.24*grit.b);
+        float rough=(.71-wet*.55)*(.31+.69*smoothstep(2.,12.,dist));
+        vec3 ripple=rainRing(p*1.65,clock)*(1.-smoothstep(6.,16.,dist))*(.27+wet*.84);
+        float dx=ray.x+(grit.g-.5)*(.14+rough*.55)+(puddle.b-.5)*.14+ripple.x*.46;
         float side=sign(dx);
         float k=clamp((7.38-side*p.x)/max(abs(dx),.01),0.,24.);
         vec2 uv=vec2((side*(p.y+ray.z*k)+(side>0.?-4.:0.))/64.,-ray.y*k/16.);
         uv+=rough*vec2((grit.r-.5)*.08+(noise.g-.5)*.07,(puddle.r-.5)*.28+(grit.g-.5)*.63+(noise.b-.5)*.28);
+        uv+=ripple.xy*vec2(.025,.126);
         vec3 reflected=texture2D(reflection,vec2(uv.x,clamp(uv.y,.01,.99)),-1.1).rgb;
         reflected*=1.-smoothstep(.58,1.1,uv.y);
         vec3 road=vec3(.004,.009,.019)*(.61+grit.r*.47+puddle.b*.56);
         float x=abs(p.x);
+        float wheel=1.-smoothstep(.08,.24,abs(abs(x-2.52)-.82)+(noise.b-.5)*.18);
         float stripe=line(x,4.98,.068)+line(x,5.42,.033);
         float crossing=(1.-step(.46,fract((p.x+.18)/1.04)))*line(mod(p.y+3.,40.),.9,.9)*step(x,4.76);
         float stopLine=line(mod(p.y+3.,40.),2.64,.105)*step(x,4.76);
@@ -316,12 +411,35 @@ function addRoad(scene,uniforms){
         road+=middle*vec3(.21,.126,.045)*grit.r;
         float center=exp(-abs(dx*3./dist+.018+(grit.g-.5)*.16)*5.);
         float hot=exp(-abs(x-4.62)*1.45);
-        float cone=exp(-abs(mod(p.y+10.+side*2.,16.)-8.)*.37);
+        float cone=exp(-abs(mod(p.y+.92-(p.x>0.?4.:0.),16.)-8.)*.37);
         vec3 red=vec3(1.,.012,.018);
-        road+=reflected*(.18+wet*.55+grit.r*.46)*(.86-paint*.28);
+        float fresnel=.37+.63*pow(clamp(1.-abs(ray.y)/dist,0.,1.),2.);
+        road+=reflected*(.17+wet*.71+grit.r*.45)*(.86-paint*.28)*(.52+fresnel);
+        road*=1.-wheel*.18;
+        road+=vec3(.055,.091,.155)*ripple.z*(.43+wet);
+        road+=vec3(.06,.102,.146)*smoothstep(.86,.99,micro.r)*(1.-wet)*hot;
         road+=red*center*(.073+.13*wet)*(.18+grit.r*.82)*smoothstep(2.,15.,dist);
         road+=vec3(.072,.19,.26)*hot*cone*(.5+wet);
         road+=red*.19*exp(-abs(p.y+160.)*.24);
+        // Mirrored lamp heads. At grazing angles their image breaks into
+        // horizontal glints on rough ground and converges on smooth pools.
+        float projection=1.+5.04/cameraPosition.y;
+        vec2 lamp=world.xz+ray.xz*(projection-1.);
+        float lampZ=mod(lamp.y+(lamp.x>0.?-11.08:-7.08)+8.,16.)-8.;
+        vec2 delta=vec2(abs(lamp.x)-4.62,lampZ);
+        delta+=vec2(.45,1.75)*(noise.rg-.5)*(1.+rough*4.)+ripple.xy*.62;
+        float strip=exp(-abs(delta.x)*2.6-abs(delta.y)*.49);
+        road+=vec3(.28,.69,.99)*strip*(.3+wet*.72+micro.r*.41);
+        float dim=texture2D(paving,vec2((p.x+6.)/12.,p.y/32.)).r;
+        road*=smoothstep(.04,.51,dim)*.83+.17;
+        road+=vec3(.23,.246,.24)*max(0.,dim-.505)*(.43+grit.g);
+        vec2 hit=p-impact.xy;
+        vec2 mirror=world.xz+ray.xz*(1./cameraPosition.y)-impact.xy;
+        float hotSpot=exp(-dot(hit,hit)*.35)*.27+exp(-abs(mirror.x)*2.1-abs(mirror.y)*.8)*1.6;
+        road+=impact.z*vec3(1.,.77,.42)*hotSpot*(.36+wet*.72+micro.g*.34);
+        // Grounding shadows along the kerb, under the guard rail and lamp posts.
+        road*=1.-.64*smoothstep(5.13,5.67,x);
+        road*=1.-.51*smoothstep(4.43,5.61,x)*exp(-abs(mod(p.y+.92-(p.x>0.?4.:0.),16.)-8.)*1.8);
         road=mix(road,road*vec3(1.3,.38,.48)+red*(.045+.15*hot+.11*center)*(.52+grit.g),alert);
         float fog=1.-exp(-.00081*dist*dist);
         gl_FragColor=vec4(mix(road,mist,fog),1.);
@@ -334,10 +452,154 @@ function addRoad(scene,uniforms){
   scene.add(road)
 }
 
-function architecture(scene, maps, rand) {
-  // Merge textured planes and instance repeated props. All scenery is unlit
-  // with baked signage so the player's moving lights cost nothing here.
+// The accent atlas is packed horizontally by prop. UVs are kept a few
+// texels inside each border to keep adjacent signs out of the mipmaps.
+export function streetArt(){
+  return texture(2048,512,c=>{
+    for(let j=0;j<8;j++){
+      c.save();c.translate(j*256,0)
+      const rect=(col,x,y,w,h)=>{c.fillStyle=col;c.fillRect(x,y,w,h)}
+      const label=(text,col,x,y,size,f=font)=>{
+        c.fillStyle=col;c.font='900 '+size+'px '+f;c.textAlign='center';c.fillText(text,x,y)
+      }
+      rect('#151726',0,0,256,512)
+      if(j===0){
+        // A temporary street closure notice.
+        rect('#dbcdb1',4,5,248,502);rect('#961023',13,15,230,78)
+        label('警 告','#fff4d1',128,75,55)
+        for(let k=0;k<4;k++)label('立入禁止'[k],'#391520',128,197+79*k,81,serif)
+        rect('#941926',23,466,210,8)
+      }else if(j===1){
+        // Vending machine display with individual rows of cans and bottles.
+        rect('#832437',0,0,256,512);rect('#d8dfed',9,13,238,251)
+        for(let k=0;k<3;k++){
+          rect('#102841',16,26+75*k,224,58)
+          for(let a=0;a<8;a++){
+            const x=20+28*a, y=32+75*k
+            rect(COLORS[(a*3+k)%8],x,y+12,18,35)
+            rect('#fff6eb',x,y+24,18,8)
+            rect('#c7eafa',x+4,y+6,10,6)
+            rect('#14ceff',x,y+54,16,4)
+          }
+          rect('#e9ffff',14,26+75*k,228,5)
+        }
+        rect('#1c1f2e',135,270,106,77);rect('#55ffd6',151,286,60,11)
+        rect('#575675',179,319,45,10)
+        rect('#61102a',23,379,210,71);rect('#131824',27,389,202,49)
+        label('冷たい','#ffe3e0',69,315,27)
+        neon(c,'#61ccfb',128,115,191,.42)
+      }else if(j===2){
+        rect('#080b18',3,6,250,500);rect('#c89a52',18,17,220,478);rect('#181323',24,23,208,466)
+        label('鬼','#ffe7a9',127,219,171,serif)
+        label('門','#ffe7a9',127,413,171,serif)
+      }else if(j===3){
+        // Stationary police barricade with reflective tape.
+        rect('#d49824',0,0,256,512)
+        for(let k=-1;k<4;k++){
+          c.beginPath();c.moveTo(86*k,0);c.lineTo(86*k+46,0);c.lineTo(86*k+90,512)
+          c.lineTo(86*k+44,512);c.fillStyle='#201824';c.fill()
+        }
+      }else if(j===4){
+        rect('#074259',8,6,240,500)
+        rect('#92dacf',17,20,221,2);rect('#92dacf',17,488,221,2)
+        label('東 都 市','#ddfef5',128,72,36)
+        for(let a=0;a<3;a++)label('百鬼町'[a],'#ebfff7',128,184+85*a,80)
+        label('1–07','#ebfff7',128,451,64)
+      }else if(j===5){
+        const arc=c.createLinearGradient(0,0,256,0)
+        arc.addColorStop(0,'#88112b');arc.addColorStop(.52,'#ff9546');arc.addColorStop(1,'#88112b')
+        rect(arc,0,0,256,512)
+        for(let y=6;y<512;y+=18)rect('#380a182e',0,y,256,5)
+        label('酒','#2e101d',128,225,137,serif)
+        label('処','#2e101d',128,384,137,serif)
+      }else if(j===6){
+        rect('#233153',7,8,242,496)
+        rect('#0c172b',26,122,204,208)
+        label('捜 索 中','#ffd9cf',128,91,48)
+        label('？','#db4564',128,265,143)
+        for(let i=0;i<7;i++)rect('#8291a6',28,353+16*i,200-(i%3)*15,5)
+      }else{
+        rect('#101322',7,8,242,496)
+        for(let y=0;y<4;y++){
+          rect('#34374f',20,12+y*124,215,118)
+          label(['一階','二階','三階','四階'][y],'#f1cda7',128,71+y*124,42)
+          label(['喫茶','雀荘','診療所','美容室'][y],'#8bbcda',128,107+y*124,26)
+        }
+      }
+      c.restore()
+    }
+  })
+}
+
+// Vertex-budget-friendly shading for the many small structural meshes.
+// The same primary sources illuminate both raised geometry and the asphalt.
+function fixtureMaterial(uniforms){
+  return new THREE.ShaderMaterial({
+    uniforms,
+    vertexShader:`
+      varying vec3 tint, wp, face;
+      void main(){
+        tint=instanceColor;
+        vec4 world=instanceMatrix*vec4(position,1.);
+        face=normalize(mat3(instanceMatrix)*normal);
+        wp=world.xyz;
+        gl_Position=projectionMatrix*viewMatrix*world;
+      }`,
+    fragmentShader:`
+      varying vec3 tint, wp, face;
+      uniform float alert,clock;
+      uniform sampler2D grain, reflection;
+      uniform vec3 impact,mist;
+      void main(){
+        vec3 n=normalize(face);
+        vec3 view=normalize(cameraPosition-wp);
+        float fresnel=pow(1.-clamp(dot(n,view),0.,1.),3.);
+        float distanceTo=length(wp-cameraPosition);
+        float side=sign(wp.x);
+        float sx=abs(wp.x);
+        float lampZ=mod(wp.z+.92-(side>0.?4.:0.),16.)-8.;
+        vec3 toLamp=vec3(4.62*side-wp.x,5.04-wp.y,-lampZ);
+        vec3 L=normalize(toLamp);
+        float proximity=6./(3.6+dot(toLamp,toLamp));
+        float spec=pow(max(0.,dot(n,normalize(view+L))),28.);
+        float ao=.51+.49*smoothstep(.02,.47,wp.y);
+        float speck=texture2D(grain,(wp.xz+wp.y*vec2(.27,.61))*.37).g;
+        float lum=max(max(tint.r,tint.g),tint.b);
+        float lit=smoothstep(.27,.7,lum);
+        vec3 col=tint*(.56+.22*n.y+.36*n.z+.17*speck);
+        vec3 cool=vec3(.28,.64,.98);
+        vec3 cherry=vec3(1.,.02,.086);
+        col+=cool*proximity*(max(dot(L,n),0.)*(.092+tint*.54)+.44*spec);
+        col+=fresnel*mix(cool,cherry,.48+alert*.48)*(.015+.025*speck);
+        col+=cherry*(alert*.079+.035)*exp(-abs(lampZ)*.62);
+        col=mix(col,tint*(.8+.35*max(0.,n.y)+.25*n.z),lit);
+        if(wp.y<.18 && sx>5.76){
+          vec2 uv=vec2((side*wp.z+(side>0.?-4.:0.))/64.,(7.8-sx)*.15);
+          vec3 mirror=texture2D(reflection,uv+vec2(0.,.045*speck)).rgb;
+          col+=mirror*(.21+.21*speck);
+          vec2 tiled=fract(wp.xz*2.);
+          col*=.53+.47*smoothstep(.012,.033,min(tiled.x,tiled.y));
+          if(abs(sx-6.76)<.16){
+            float tactile=length(fract(wp.xz*15.)-.5);
+            col+=vec3(.19,.091,.012)*(.54+.55*smoothstep(.18,.36,tactile));
+          }
+        }
+        vec3 toFlash=vec3(impact.x-wp.x,1.25-wp.y,impact.y-wp.z);
+        col+=vec3(1.,.78,.48)*impact.z*(.13+.6*max(0.,dot(n,normalize(toFlash))))/(1.+.14*dot(toFlash,toFlash));
+        float fog=1.-exp(-distanceTo*distanceTo*.00082);
+        gl_FragColor=vec4(mix(col*ao,mist,fog),1.);
+        #include <colorspace_fragment>
+      }`
+  })
+}
+
+function architecture(scene, maps, rand, uniforms) {
+  // Keep opaque fittings instanced and compile all signage onto shared quads.
   const cube=[], poles=[], arcs=[], visors=[], lamps=[], adverts=[], walls=[]
+  const plates=[], clutter=[], cones=[], sheets=[], mistBanks=[]
+  function panel(x,y,z,w,h,id,tint='#ffffff',brightness=1){
+    plates.push([x-w/2,z,x+w/2,z,y-h/2,y+h/2,(id+.012)/8,(id+.988)/8,tint,brightness])
+  }
   const color = new THREE.Color()
   const point = new THREE.Object3D()
   const box = (x,y,z,w,h,d,tint,rz=0,ry=0,rx=0) => cube.push([x,y,z,w,h,d,tint,rz,ry,rx])
@@ -377,7 +639,83 @@ function architecture(scene, maps, rand) {
       b(wallX-.38,height*.196,s,1,.185,7.4,ink)
       b(wallX-.88,height*.196-.062,s,.033,.037,7.35,col)
       b(wallX-.88,height*.196+.079,s,.033,.032,7.35,bright)
-      b(7,.142,z,.18,.012,7.95,'#5a483f')
+      if(j%4===2){
+        b(7.22,4.18,s,.95,.112,6.81,'#121a2c')
+        for(let k=0;k<7;k++){
+          b(6.77,4.69,s+1*(k-3),.037,1,.04,dark)
+        }
+        b(6.77,5.19,s,.068,.052,6.81,steel)
+        b(6.77,4.6,s,.038,.036,6.81,dark)
+      }
+      // Shop entries and utility runs. A recessed doorway, exposed conduits,
+      // cooling units, fluted metal shutters and street numbers break the strip.
+      const inner=wallX-.18
+      b(inner,1.42,z-7.5,.23,2.8,.22,'#0d1629')
+      b(inner,1.42,z-5.74,.23,2.8,.22,'#131827')
+      b(inner-.13,.18,z-6.60,.63,.12,1.92,steel)
+      b(inner-.44,.214,z-6.60,.057,.023,1.71,'#ab9968')
+      b(inner-.32,2.76,z-6.6,.36,.058,1.24,'#aef6fe')
+      post(side*inner,4.52,z-.41,.048,8.74,bright)
+      for(const y of [2.02,4.68])b(inner,y,z-.41,.166,.066,.19,dark)
+      if(j%2===1){
+        b(inner-.22,4.74,z-1.4,.49,.66,1.15,'#465370')
+        b(inner-.47,4.74,z-1.4,.026,.5,.95,dark)
+        for(let k=0;k<5;k++)b(inner-.49,4.57+.084*k,z-1.4,.03,.035,.91,steel)
+        b(inner-.47,4.3,z-1.4,.84,.075,1.46,dark)
+      }
+      // Partially lowered bamboo screens and split noren curtains.
+      if(j===0||j===3||j===5){
+        for(let k=0;k<6;k++){
+          const dz=z-1.3-k*.83
+          b(wallX-.8,2.43,dz,.043,.79+rand()*.11,.794,j===3?'#8c2029':'#1b3151',0,0,.033*rand())
+          b(wallX-.84,2.132,dz,.025,.026,.77,'#e5c7a5')
+        }
+      }
+      if(j===1||j===7){
+        const vending=side*(wallX-.72)
+        box(vending,1.05,s-1.78,1.03,1.82,.74,'#6a2035')
+        box(vending,1.97,s-1.78,1.06,.058,.81,'#364056')
+        panel(vending,1.05,s-1.395,1,1.793,1)
+        halo(vending,1.52,s-1.36,2.28,1.93,'#61d4ff',.57)
+      }
+      if(j%2===0){
+        const shop=side*(wallX-.67)
+        box(shop,1.27,s+1.4,.61,1.42,.26,dark)
+        panel(shop,1.27,s+1.541,.58,1.39,j===2?6:7,'#e5eaff')
+      }
+      // Discarded paperwork and litter gathered near the storm drains.
+      for(let k=0;k<11;k++){
+        const r=rand(), dx=3.75+r*1.83
+        const tint=['#9c715e','#51344c','#b6b4ac','#651641','#a65335','#393236'][k%6]
+        const l=k===1?.167:.021+.061*rand()
+        sheets.push([side*dx,.009+rand()*.008,z-8*rand(),l,l*.68,1,tint,-.04*rand(),Math.PI*rand(),-Math.PI/2])
+      }
+      if(j===1||j===2||j===6){
+        for(let k=0;k<4;k++){
+          const x=side*(6.3+.49*rand()),pz=s+2.2+.38*k
+          const r=.18+.16*rand()
+          clutter.push([x,.13+r*.63,pz,r,r*.87,r*.84,k===2?'#4d4761':'#18243f',0,rand()*2,rand()*.16])
+          b(side*x,.15+r*1.43,pz,.093,.12,.122,'#253453',.16)
+        }
+      }
+      // Sealed side entrances. The red lane itself remains clear.
+      if(j===0 || j===2 || j===5){
+        const u=side*6.47,pz=s+.67
+        box(u,.99,pz,.57,1.17,.086,dark)
+        panel(u,1,pz+.056,.55,1.14,0,'#ffe9d3')
+        for(const k of [-1,1])box(u+k*.227,.41,pz-.04,.058,.74,.083,steel,0,0,.27)
+        for(const k of [-1,1]){
+          const x=side*5.56,q=s+2.26*k
+          box(x,.046,q,.47,.07,.47,dark)
+          cones.push([x,.416,q,.198,.702,.198,'#dd2023',0,0,0])
+          post(x,.48,q,.112,.094,'#ffe5ca')
+          post(x,.659,q,.07,.066,'#ffd7b5')
+        }
+        for(let l=0;l<7;l++){
+          const start=s-2.23+l*.637,end=start+.637
+          plates.push([side*5.562,side>0?start:end,side*5.562,side>0?end:start,.447,.562,3.01/8,3.99/8,'#ffd99a',1])
+        }
+      }
       // Multiple heights of two-sided neon projecting signs.
       const cy=5.24+rand()*1.68, sx=wallX-1.05, sw=1.02+rand()*.38, sh=3.4+rand()*1.47
       for(let k of [-1,1])b(sx+.2,cy+k*sh*.345,s,1.85,.105,.19,steel)
@@ -394,6 +732,7 @@ function architecture(scene, maps, rand) {
           post(px,py,pz,.184,.29,'#ff8a5f')
           for(const y of [-.302,.302])post(px,py+y,pz,.124,.074,dark)
           post(px,py+.377,pz,.013,.184,dark)
+          panel(px,py,pz+.19,.224,.455,5)
           halo(px,py,pz+.19,2.14,2.73,'#ff2016',.84)
         }
       }
@@ -412,6 +751,21 @@ function architecture(scene, maps, rand) {
           post(side*5.84,.831,p,.078,.104,'#ffe2b8')
         }
       }
+      if(i%6===4){
+        // Crosswalk controller on a short cantilever. Its three hoods stay
+        // above the walking lane and leave the centre silhouette unobstructed.
+        const pz=s-.5
+        post(side*5.99,2.53,pz,.077,5.06,steel)
+        b(4.87,4.74,pz,2.27,.084,.12,steel)
+        b(3.83,4.63,pz,1.27,.45,.21,'#091123')
+        for(let q=0;q<3;q++){
+          const x=3.41+q*.408
+          b(x,4.64,pz+.13,.307,.29,.092,'#162039')
+          b(x,4.66,pz+.2,.208,.211,.06,q===2?'#ff3043':'#192138')
+          b(x,4.79,pz+.23,.325,.038,.26,dark)
+        }
+        halo(side*4.226,4.65,pz+.28,1.73,1.48,'#ff1732',.84)
+      }
       if(i%2===0){
         // Steel utility poles, cross-arms, ceramics, hanging cable bundles.
         const p=z-.92
@@ -428,7 +782,21 @@ function architecture(scene, maps, rand) {
         if(i%4===0){
           for(let k=0;k<2;k++)cable(side*6.27,7.5+k*.21,p,-side*6.27,7.5+k*.21,p-side*4,1.1+rand()*.84)
         }
+        panel(side*6.27,1.67,p+.158,.205,.47,4)
         b(6.24,3.68,p,.54,.78,.5,'#171d2b')
+        for(let n=0;n<3;n++){
+          const x=side*(5.28+n*.21)
+          box(x,3.04,p,.18,.16,.19,dark)
+          post(x,3.14,p,.07,.13,n===0?'#cc2340':'#26445c')
+        }
+        // A black surveillance dome suspended from the sensor arm.
+        b(5.57,3.28,p,1.47,.09,.112,steel)
+        b(5.11,3.33,p,.29,.26,.44,'#515a77',0,.28*side,-.29)
+        b(5.11,3.30,p+.204,.24,.175,.061,dark,0,.28*side,-.29)
+        b(5.09,3.29,p+.252,.044,.044,.044,'#ff6043')
+        halo(side*5.09,3.29,p+.29,.52,.44,'#ff2834',.84)
+        mistBanks.push([4.62*side,p+.1,1])
+        mistBanks.push([4.99*side,p+4.3,0])
         b(6.24,3.68,p+.259,.4,.6,.022,steel)
         b(5.45,5.13,p,1.7,.084,.119,dark)
         b(4.62,5.12,p,1.18,.17,.42,steel)
@@ -474,6 +842,7 @@ function architecture(scene, maps, rand) {
     box(0,5.52,z,14,.05,.52,'#ff663d')
     box(0,6.23,z,.92,1.49,.78,'#f3be6a')
     box(0,6.23,z+.05,.82,1.38,.8,dark)
+    panel(0,6.23,z+.46,.8,1.33,2)
     for(let k=-1;k<2;k++)cable(-5.6,5.43+k*.025,z,5.6,5.43+k*.025,z,.61)
     for(let k=-4;k<5;k++){
       const y=4.82+.61*(k/5.6)**2
@@ -482,8 +851,9 @@ function architecture(scene, maps, rand) {
     }
   }
 
+  const fittings=fixtureMaterial(uniforms)
   function instances(geometry,list){
-    const mesh=new THREE.InstancedMesh(geometry,new THREE.MeshBasicMaterial({toneMapped:false}),list.length)
+    const mesh=new THREE.InstancedMesh(geometry,fittings,list.length)
     list.forEach(([x,y,z,w,h,d,tint,rz,ry,rx],index)=>{
       point.position.set(x,y,z)
       point.scale.set(w,h,d)
@@ -495,6 +865,10 @@ function architecture(scene, maps, rand) {
     scene.add(mesh)
   }
   instances(new THREE.BoxGeometry(),cube)
+  instances(new THREE.CylinderGeometry(.21,1,1,9),cones)
+  instances(new THREE.IcosahedronGeometry(1,0),clutter)
+  instances(new THREE.PlaneGeometry(),sheets)
+  mist(scene,mistBanks,uniforms)
   instances(new THREE.CylinderGeometry(1,1,1,10),poles)
   const wires=new THREE.BufferGeometry()
   wires.setAttribute('position',new THREE.Float32BufferAttribute(arcs,3))
@@ -526,8 +900,64 @@ function architecture(scene, maps, rand) {
   }
   batch(walls,maps.fronts)
   batch(adverts,maps.signs)
+  batch(plates,streetArt())
   batch(visors,flare,true)
   return batch(lamps,flare,true)
+}
+
+// A narrow cone of suspended rain catches each lamp, while cool steam
+// curls out of street-level drains. All volumes share one indexed draw.
+function mist(scene,banks,uniforms){
+  const pos=[],uv=[],mode=[],index=[]
+  for(let i=0;i<banks.length;i++){
+    const [x,z,cone]=banks[i]
+    const b=i*4,y0=cone?.03:.07,h=cone?5.02:1.8,l=cone?2.3:4.68,r=cone?.43:3.82
+    pos.push(x-l,y0,z,x+l,y0,z,x+r,h,z,x-r,h,z)
+    uv.push(0,0,1,0,1,1,0,1)
+    mode.push(cone,cone,cone,cone)
+    index.push(b,b+1,b+2,b,b+2,b+3)
+  }
+  const geometry=new THREE.BufferGeometry()
+  geometry.setAttribute('position',new THREE.Float32BufferAttribute(pos,3))
+  geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2))
+  geometry.setAttribute('mode',new THREE.Float32BufferAttribute(mode,1))
+  geometry.setIndex(index)
+  const material=new THREE.ShaderMaterial({
+    uniforms,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
+    vertexShader:`
+      attribute float mode;
+      varying vec3 sampleUV;
+      varying vec3 world;
+      void main(){
+        world=position;
+        sampleUV=vec3(uv,mode);
+        gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);
+      }`,
+    fragmentShader:`
+      uniform sampler2D grain;
+      uniform float clock,alert;
+      varying vec3 sampleUV;
+      varying vec3 world;
+      void main(){
+        vec2 uv=sampleUV.xy;
+        float d=cameraPosition.z-world.z;
+        float amount=smoothstep(2.,7.,d)*(1.-smoothstep(16.,41.,d));
+        float w=1.-smoothstep(.04,.5,abs(uv.x-.5));
+        vec2 flow=world.xy*vec2(.083,.164)+vec2(world.z*.16-clock*.043,-clock*.025);
+        vec3 fog=texture2D(grain,flow).rgb;
+        float turbulence=.15+.85*smoothstep(.18,.78,fog.b*.67+fog.g*.33);
+        if(sampleUV.z>.5){
+          amount*=w*w*(.052+.29*uv.y*uv.y)*smoothstep(0.,.24,uv.y)*(.4+.6*turbulence);
+        }else{
+          float haze=1.-smoothstep(.05,.91,abs(uv.y-.12)*1.1);
+          amount*=w*haze*turbulence*.31;
+        }
+        vec3 color=mix(vec3(.16,.41,.78),vec3(1.,.095,.16),alert);
+        gl_FragColor=vec4(color,amount);
+        #include <colorspace_fragment>
+      }`
+  })
+  scene.add(new THREE.Mesh(geometry,material))
 }
 
 function weather(scene,rand,uniforms){
@@ -598,13 +1028,15 @@ export function createStreet(scene) {
   const maps=storefronts(rand)
   const uniforms={
     grain:{value:noiseMap(rand)}, reflection:{value:maps.reflection},
+    impact:{value:new THREE.Vector3()},paving:{value:paving(rand)},
     mist:{value:scene.fog.color}, alert:{value:0},clock:{value:0},progress:{value:0}
   }
   addSky(scene,uniforms)
   addRoad(scene,uniforms)
-  const sensors=architecture(scene,maps,rand)
+  const sensors=architecture(scene,maps,rand,uniforms)
   weather(scene,rand,uniforms)
-  return (dt,time,progress,alertLevel=0)=>{
+  return (dt,time,progress,alertLevel=0,light)=>{
+    uniforms.impact.value.set(light?.x||0,-(light?.s??progress),light?.power||0)
     uniforms.clock.value=time
     uniforms.progress.value=progress
     uniforms.alert.value=alertLevel

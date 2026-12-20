@@ -1,4 +1,4 @@
-import {game,syllables,grade,GOAL,QUOTA} from './rules.js';
+import {game,syllables,grade,GOAL,QUOTA,WHEEL} from './rules.js';
 import {createSound} from './audio.js';
 
 const $=q=>document.querySelector(q),all=q=>[...document.querySelectorAll(q)];
@@ -7,7 +7,7 @@ const score=n=>String(n).padStart(6,'0');
 const read=(k,d)=>{try{return localStorage.getItem('oni1-'+k)||d}catch{return d}};
 const store=(k,v)=>{try{localStorage.setItem('oni1-'+k,v)}catch{/* private browsing */}};
 let best=Number(read('best',0)), muted=read('silent','0')==='1';
-let g,stage,view,mode='home',sheet='',last=0,endTimer,drag=0,busy=false,tipUntil=0;
+let g,stage,view,mode='home',sheet='',last=0,drag=0,busy=false,tipUntil=0;
 let keys=new Set(),queue=new Set(),stick={x:0,z:0},touch=new Map();
 const line=syllables.map(letter=>{
   const el=document.createElement('span');el.textContent=letter;$('#line').append(el);return el;
@@ -108,18 +108,25 @@ function note(text,duration=1.2){
   $('#notice').textContent=text;tipUntil=g.time+duration;
 }
 function event(name,data,state){
-  sound.play(name,typeof data==='number'?data:0);
+  const cue={ground:'heavy',heavySound:'heavy',volley:'wheel'}[name]||name;
+  if(name!=='swing')sound.play(cue,name==='claw'?data.strike:typeof data==='number'?data:0);
   stage.event(name,data,state);
   if(name==='caught')note('見つかった　−1',1.3);
-  if(name==='hurt')note('被弾　−1',.58);
+  if(name==='hurt')note(state.lastDamage==='slam'?'叩きつけ　−1':'被弾　−1',.58);
+  if(name==='evade')note('寸前回避',.68);
+  if(name==='volley')note('一斉射出',.53);
+  if(name==='empty')note('射程内に影がいない',.6);
   if(name==='perfect')note('見切り成功',1.05);
   if(name==='burst')note('一閃',.65);
   if(name==='kill' && state.kills===QUOTA)note('討伐完了　鳥居へ走れ',1.6);
   if(name==='stop' && !state.seen)tipUntil=0;
 }
 async function start(){
-  if(busy)return;busy=true;
-  sound.unlock();clearTimeout(endTimer);clear();sheet='';panel.close();
+  if(busy)return;
+  // Leave the outro before closing the dialog. A frame can land while the
+  // module import is pending, including on immediate retries.
+  mode='loading';busy=true;
+  sound.unlock();$('#curtains').classList.remove('end');clear();sheet='';panel.close();
   $('#loading').hidden=false;
   try{
     await engine();stage=view.prepare();
@@ -134,7 +141,7 @@ async function start(){
 $('#start').onclick=start;
 all('.retry').forEach(b=>b.onclick=start);
 function home(){
-  clear();clearTimeout(endTimer);mode='home';sheet='';panel.close();sound.setMode('menu');
+  clear();$('#curtains').classList.remove('end');mode='home';sheet='';panel.close();sound.setMode('menu');
   document.body.dataset.view='home';$('#hud').hidden=$('#stop').hidden=true;
 }
 all('.home').forEach(b=>b.onclick=home);
@@ -149,16 +156,16 @@ $('#stop').onclick=pause;$('#resume').onclick=resume;
 window.addEventListener('blur',()=>{clear();if(mode==='run')pause()});
 document.addEventListener('visibilitychange',()=>{if(document.hidden && mode==='run')pause()});
 function finish(){
-  mode='end';clear();$('#stop').hidden=true;sound.setMode('end');
+  mode='end';clear();$('#hud').hidden=$('#stop').hidden=true;$('#curtains').classList.add('end');sound.setMode('end');
   const win=g.result==='win';
   if(g.score>best){best=g.score;store('best',best);$('#best').textContent=score(best)}
-  $('#why').textContent=win?'鳥居をくぐり、鬼の視界から逃れた。':g.result==='timeout'?'夜が明け、封鎖区域に取り残された。':'体力が尽きた。赤い合図の間は操作をすべて離そう。';
+  $('#why').textContent=win?'鳥居をくぐり、鬼の視界から逃れた。':g.result==='timeout'?'夜が明け、封鎖区域に取り残された。':g.lastDamage==='watch'?'鬼に見つかった。赤の間は手裏剣だけが使える。':'影の連撃に倒れた。足元の輪が重なる直前に疾走でかわせ。';
   $('#totals').replaceChildren();
-  for(const [label,value] of [['走行距離',Math.floor(g.p.s)+' m'],['討伐数',g.kills],['最大連撃',g.best+' HIT'],['見切り成功',g.perfects],['得点',score(g.score)]]){
+  for(const [label,value] of [['走行距離',Math.floor(g.p.s)+' m'],['討伐数',g.kills],['最大連撃',g.best+' HIT'],['手裏剣で討伐',g.starKills],['見切り成功',g.perfects],['寸前回避',g.evades],['得点',score(g.score)]]){
     const row=document.createElement('div'),n=document.createElement('b');n.textContent=value;
     row.append(label,n);$('#totals').append(row);
   }
-  endTimer=setTimeout(()=>dialog('summary',win?'生還':g.result==='timeout'?'時間切れ':'捕獲',win?'MISSION CLEAR':'GAME OVER'),430);
+
 }
 function hud(){
   const p=g.p;
@@ -179,6 +186,14 @@ function hud(){
   $('#injury').style.opacity=g.flash;
   $('#danger').style.opacity=g.warning;
   $('#charged').hidden=!g.charge;
+  const wheel=$('#wheel'),cast=g.wheel>0;
+  wheel.hidden=!cast&&(!red||g.seen||g.spent||['fall','down','rise'].includes(p.act));
+  if(!wheel.hidden){
+    wheel.classList.toggle('active',cast);
+    wheel.querySelector('span').textContent=cast?'一斉射出':'旋回手裏剣';
+    wheel.querySelector('i').style.transform='scaleX('+(cast?g.wheel/WHEEL:1)+')';
+  }
+  $('#ambush').hidden=red||!g.enemies.some(e=>e.hp>0&&e.wind>0&&!e.spent&&e.s<p.s-.4);
   const behind=p.s>GOAL-1 && g.kills<QUOTA;
   if(behind&&tipUntil<=g.time&&!red)note('あと '+(QUOTA-g.kills)+' 体倒せ',.4);
   $('#notice').style.opacity=tipUntil>g.time?1:0;
@@ -186,7 +201,7 @@ function hud(){
   $('#rank b').textContent=grade(g.style);$('#rank span').textContent=g.streak;
   $('#rank i').style.transform='scaleX('+Math.max(0,g.comboTime/2.35)+')';
 }
-const binds={KeyJ:'slash',KeyK:'launch',Space:'dash',ShiftLeft:'dash',ShiftRight:'dash'};
+const binds={KeyL:'wheel',KeyJ:'slash',KeyK:'launch',Space:'dash',ShiftLeft:'dash',ShiftRight:'dash'};
 const moves=['KeyW','ArrowUp','KeyS','ArrowDown','KeyA','ArrowLeft','KeyD','ArrowRight'];
 function mark(code){keys.add(code);if(binds[code])queue.add(binds[code])}
 window.addEventListener('keydown',e=>{
@@ -216,7 +231,7 @@ for(const b of all('[data-act]')){
     e.preventDefault();b.setPointerCapture(e.pointerId);touch.set(e.pointerId,b.dataset.act);
     queue.add(b.dataset.act);b.classList.add('down');
   };
-  b.onlostpointercapture=e=>{touch.delete(e.pointerId);b.classList.remove('down')};
+  b.onpointerup=b.onpointercancel=b.onlostpointercapture=e=>{touch.delete(e.pointerId);b.classList.remove('down')};
 }
 const pad=$('#stick');
 function move(e){
@@ -241,12 +256,14 @@ function frame(now){
     const i=input(),n=Math.max(1,Math.ceil(dt*90));
     for(let j=0;j<n;j++)g.step(dt/n,i);
     const p=g.p;
-    sound.update(dt,{watching:g.watching,warning:g.warning,speed:g.watching?0:p.speed,progress:p.s});
+    sound.update(dt,{watching:g.watching,warning:g.warning,speed:g.watching?0:p.speed,progress:p.s,wheel:g.wheel,hitstop:g.hitstop,danger:g.danger});
     stage.draw(g,dt);hud();
     if(g.result)finish();
-  }else if(mode==='end'&&!sheet && g.catchTime>0){
-    g.time+=dt;g.catchTime=Math.max(.4,g.catchTime-dt);g.shake*=.9;
-    stage.draw(g,dt);
+  }else if(mode==='end'&&!sheet){
+    const win=g.result==='win';
+    g.outro(dt);stage.draw(g,dt);
+    if(g.finishTime>=(win?1.1:1.65))
+      dialog('summary',win?'生還':g.result==='timeout'?'時間切れ':g.lastDamage==='watch'?'捕獲':'敗北',win?'MISSION CLEAR':'GAME OVER');
   }else if(sheet==='selectAvatar'&&view){
     try{view.preview(dt,drag);drag=0}catch(e){console.error(e);explain('表示エラー',unsupported)}
   }

@@ -63,6 +63,32 @@ function paintMask(){
     }
     c.restore()
   }
+  // Narrow islands on both sides of the face hold the lamellar plates
+  // and the woven hemp-leaf pattern on the fabric. The V axis wraps.
+  c.fillStyle='#292031';c.fillRect(102,-124,25,248)
+  const plate=c.createLinearGradient(104,0,124,0)
+  for(const [x,color] of [[0,'#03061a'],[.12,'#3e3756'],[.18,'#77728a'],[.28,'#29263c'],[.8,'#151223'],[1,'#000411']])
+    plate.addColorStop(x,color)
+  for(let i=0;i<15;i++){
+    c.save();c.translate(0,-120+16*i)
+    c.fillStyle=plate;c.fillRect(104,.42,20,15.16)
+    c.fillStyle='#b78a58';c.fillRect(105,0,.65,16)
+    for(const y of [4,12]){
+      c.fillStyle='#100819';c.beginPath();c.arc(118,y,2.25,0,tau);c.fill()
+      c.fillStyle='#efb981';c.beginPath();c.arc(118,y,1.38,0,tau);c.fill()
+    }
+    c.lineWidth=1.6;c.strokeStyle='#cb1639'
+    c.stroke(new Path2D('M110 0L115 4 110 8 115 12 110 16M115 0L110 4 115 8 110 12 115 16'))
+    c.restore()
+  }
+  c.fillStyle='#bdbbd2';c.fillRect(-127,-94,25,218)
+  c.fillStyle='#777896';c.strokeStyle='#eff2ff';c.lineWidth=.51
+  for(let i=0;i<13;i++){
+    c.save();c.translate(-125,-90+16*i)
+    c.fill(new Path2D('M0 0L10 8 0 16M20 0L10 8 20 16'))
+    c.stroke(new Path2D('M0 0L20 16M0 16L20 0M10 0L10 16M0 8L20 8'))
+    c.restore()
+  }
   // Reserve one texel island for vertex-tinted, unpainted surfaces.
   c.fillStyle='#fff'; c.fillRect(-128,-128,28,28)
   atlas=new T.CanvasTexture(canvas)
@@ -101,13 +127,18 @@ class Model{
     }
   }
   // Profile of an elliptical surface, in rows of x y z, width, depth, tint.
-  rings(rows,n=10,fold=0){
+  rings(rows,n=10,fold=0,fabric=''){
     this.grid(n,rows.length-1,(t,j)=>{
       const [x,y,z,w,d,color]=rows[j],a=t*tau
       const k=1+fold*sin(a*5+j*.7)
       const edge=pow(Math.abs(sin(a)),6)
-      this.point(x+sin(a)*w*k,y,z+cos(a)*d*k,color,
-        (.78-.22*sin(a)+edge*.65)*(k>1?.8:1))
+      const light=(.78-.22*sin(a)+edge*.65)*(k>1?.8:1)
+      const v=j/(rows.length-1)
+      if(fabric==='plate')this.point(x+sin(a)*w*k,y,z+cos(a)*d*k,color,light*1.43,
+        (232+v*20)/256,(248-t*240)/256)
+      else if(fabric==='silk')this.point(x+sin(a)*w*k,y,z+cos(a)*d*k,color,light*1.4,
+        (3+v*20)/256,(218-t*208)/256)
+      else this.point(x+sin(a)*w*k,y,z+cos(a)*d*k,color,light)
     })
   }
   // Sweep cross sections perpendicular to a strand's tangent.
@@ -300,30 +331,47 @@ function shadeRig(){
     m.at(i,x,y,z)
     return i
   }
-  const body=joint(-1,0,.91,0)
-  m.rings([[0,-.38,-.09,.37,.28,ink],[0,-.2,0,.33,.2,night],[0,.03,0,.205,.17,ink],
-    [0,.17,0,.178,.14,night],[0,.4,.01,.302,.17,indigo],[0,.54,.01,.32,.15,night],
-    [0,.65,.015,.13,.105,ink]],16,.105)
+  // Separating the ribcage from the pelvis lets the claws cross the centre
+  // line in a large arc without sliding both feet across the road.
+  const hips=joint(-1,0,.91,0)
+  m.rings([[0,-.31,-.08,.34,.22,night],[0,-.285,-.07,.34,.22,indigo],
+    [0,-.14,-.04,.29,.206,night],[0,.03,0,.209,.173,ink]],16,.12,'silk')
+  const body=joint(hips,0,1.005,0)
+  m.y=.91
+  m.rings([[0,-.03,0,.221,.173,ink],[0,.17,0,.194,.168,night],
+    [0,.4,.01,.302,.174,indigo],[0,.54,.01,.32,.15,night],
+    [0,.65,.015,.13,.105,ink]],16,.07,'silk')
+  for(let i=0;i<3;i++){
+    const y=.36-i*.081,w=.265-i*.028
+    m.rings([[0,y+.043,.004,w-.019,.164,0x9090ad],[0,y+.005,.005,w,.183,0xeeeaff],
+      [0,y-.054,.007,w+.016,.191,0xffffff]],14,0,'plate')
+  }
   // High neck, waist sash, and a pleated, split cloak.
   m.rings([[0,-.041,0,.226,.179,ink],[0,0,0,.227,.183,blood],[0,.054,0,.219,.181,cord],
     [0,.069,0,.219,.181,brass],[0,.074,0,.206,.171,ink]],12)
   for(const s of [-1,1]){
-    m.strand([[s*.26,.51,.079,.048,steel],[s*.16,.37,.164,.031,night],[0,.21,.152,.034,indigo],
-      [-s*.16,.05,.132,.022,steel]],5)
-    m.strand([[s*.251,.53,.074,.023,cord],[s*.166,.37,.19,.013,gem],[0,.21,.184,.015,blood]],5)
+    m.strand([[s*.26,.51,.079,.048,steel],[s*.16,.37,.175,.031,night],[0,.21,.19,.034,indigo],
+      [-s*.16,.05,.135,.022,steel]],5)
+    m.strand([[s*.251,.53,.074,.023,cord],[s*.166,.37,.205,.013,gem],[0,.21,.222,.015,blood]],5)
+    m.strand([[0,.235,.238,.009,brass],[s*.06,.31,.244,.016,bone],[0,.399,.222,.009,brass]],5)
+  }
+  m.strand([[0,.25,.225,.008,blood],[0,.31,.24,.038,gem],[0,.378,.219,.004,gem]],5)
+  m.rings([[0,.456,.032,.243,.213,ink],[0,.506,.031,.28,.25,blood],
+    [0,.56,.01,.27,.22,cord],[0,.62,.008,.22,.174,ink]],12,.085,'silk')
+  const cape=joint(body,0,1.387,-.129)
+  m.y=.91;m.z=0
+  for(const s of [-1,1]){
     for(let k=0;k<4;k++){
       const offset=PI*(k+.5)/4,u=s*sin(offset),v=cos(offset)
       m.strand([[u*.22,.44,v*.09-.09,.122,night],[u*.31,.18,v*.16-.17,.112,ink],
-        [u*.33,-.12,v*.16-.24,.107,k%2===1?night:indigo],[u*.43,-.33,v*.18-.33,.083,night],
+        [u*.33,-.12,v*.16-.24,.107,k%2===1?night:indigo],[u*.43,-.33,v*.18-.33,.083,k===0?cord:night],
         [u*.5,-.61-.09*sin(k*5),v*.17-.51,.001,k%2===1?ink:blood]],5)
     }
   }
-  m.rings([[0,.456,.032,.243,.213,ink],[0,.506,.031,.28,.25,blood],
-    [0,.56,.01,.27,.22,cord],[0,.62,.008,.22,.174,ink]],12,.085)
   const head=joint(body,0,1.654,.131)
   m.rings([[0,-.215,-.077,.23,.19,ink],[0,-.109,-.051,.197,.158,night],
     [0,.072,-.046,.204,.166,ink],[0,.178,-.056,.16,.143,indigo],[0,.215,-.081,.097,.122,night],
-    [0,.241,-.138,.001,.001,indigo]],12)
+    [0,.241,-.138,.001,.001,indigo]],12,.027,'silk')
   m.z+=.083
   mask(m,.151,false)
   const legs=[],arms=[]
@@ -331,22 +379,31 @@ function shadeRig(){
     const upper=joint(body,s*.303,1.411,0)
     m.rings([[0,.102,0,.035,.035,steel],[0,.035,0,.151,.157,indigo],[s*.025,-.081,0,.166,.16,night],
       [s*.027,-.101,0,.164,.16,blood],[s*.03,-.144,0,.16,.153,ink],
-      [0,-.289,0,.085,.087,night],[0,-.342,0,.083,.08,ink]],9,.04)
+      [0,-.289,0,.085,.087,night],[0,-.342,0,.083,.08,ink]],9,.04,'silk')
+    for(let i=0;i<2;i++){
+      const y=.103-i*.104,w=.165-.015*i
+      m.rings([[s*.035,y,0,w-.065,w-.076,0xc8c0be],[s*.047,y-.05,0,w,w,0xe6e1f5],
+        [s*.061,y-.108,0,w+.027,w+.005,0xffffff]],12,0,'plate')
+    }
+    m.strand([[s*.089,.021,0,.063,ink],[s*.18,.078,0,.036,blood],
+      [s*.233,.16,-.015,.001,brass]],5)
     const lower=joint(upper,s*.303,1.073,0)
     m.rings([[0,.06,0,.064,.065,ink],[0,0,0,.084,.09,steel],[0,-.042,0,.097,.096,night],
       [0,-.16,0,.079,.079,indigo],[0,-.202,0,.067,.07,blood],
       [0,-.23,0,.067,.067,brass],[0,-.29,0,.068,.068,ink],[0,-.365,.02,.08,.078,night],
       [0,-.412,.05,.059,.06,ink]],9)
-    m.strand([[s*.061,.085,0,.01,gem],[s*.131,-.075,0,.043,blood],[s*.119,-.21,0,.011,gem]],5)
+    m.rings([[0,-.022,0,.099,.097,0x9592a2],[0,-.081,0,.112,.104,0xf5f5ff],
+      [0,-.2,0,.076,.073,0xffffff]],10,0,'plate')
+    m.strand([[s*.078,.085,0,.01,gem],[s*.131,-.075,0,.043,blood],[s*.095,-.21,0,.011,gem]],5)
     for(let k=-1;k<=1;k++){
-      const x=.048*k,l=.58+.078*(1-Math.abs(k))
-      m.strand([[x,-.355,.07,.025,blood],[x*1.25,-.458,.105,.025,gem],
-        [x*1.46,-.55,.175,.011,0xff966b],[x*1.53,-l,.24,.001,bone]],5)
+      const x=.048*k,l=.67+.091*(1-Math.abs(k))
+      m.strand([[x,-.355,.07,.032,blood],[x*1.52,-.458,.097,.032,gem],
+        [x*1.96,-.59,.131,.017,0xff966b],[x*2.25,-l,.213,.001,bone]],5)
     }
     arms.push({s,upper,lower})
-    const thigh=joint(body,s*.125,.91,0)
+    const thigh=joint(hips,s*.125,.91,0)
     m.rings([[0,.038,0,.08,.08,ink],[0,-.14,0,.146,.129,night],
-      [0,-.31,0,.114,.112,indigo],[0,-.39,0,.082,.088,ink]],9,.07)
+      [0,-.31,0,.114,.112,indigo],[0,-.39,0,.082,.088,ink]],9,.07,'silk')
     const shin=joint(thigh,s*.125,.522,0)
     m.rings([[0,.073,0,.079,.076,night],[0,.013,.016,.099,.094,indigo],
       [0,-.092,0,.091,.087,night],[0,-.111,0,.092,.086,blood],[0,-.142,0,.094,.088,ink],
@@ -355,12 +412,12 @@ function shadeRig(){
       [0,-.488,.066,.103,.166,night],[0,-.492,.066,0,0,ink]],9)
     legs.push({s,thigh,shin})
   }
-  return {geometry:m.geometry(true),joints,arms,legs,body,head}
+  return {geometry:m.geometry(true),joints,arms,legs,hips,body,head,cape}
 }
 
 export function createShade(){
   shadePattern??=shadeRig()
-  const {geometry,joints,body,head,arms,legs}=shadePattern
+  const {geometry,joints,hips,body,head,cape,arms,legs}=shadePattern
   const root=new T.Group(),mat=lacquer(),mesh=new T.SkinnedMesh(geometry,mat)
   const bones=joints.map(()=>new T.Bone())
   joints.forEach(({parent,x,y,z},i)=>{
@@ -381,46 +438,91 @@ export function createShade(){
   bones[head].add(flare)
   const offset=Math.random()*tau, sole=new T.Vector3()
   let cycle=0,walk=0
-  function update(dt,time,{speed,attack,hit,air}){
+  // Attack phases are normalized per strike. The strike crosses the target
+  // on the same frame as the simulation, then has its own recovery.
+  function update(dt,time,{speed=0,attack=0,strike=0,hit=0,air=false,dying=0}){
+    const impact=[.67,.54,.66][strike]??.67
+    const prep=smoothstep(attack,0,impact*.58), release=1-smoothstep(attack,impact+.125,1)
+    const move=prep*release, slam=strike===2?move:0
+    const cut=smoothstep(attack,impact-.16,impact+.14)
+    const follow=smoothstep(attack,impact,impact+.13)
+    const side=strike===0?-1:1
+    const leap=slam*Math.sin(PI*smoothstep(attack,.205,.665))
+    const land=slam*smoothstep(attack,.48,.706)
+    const advance=move*smoothstep(attack,impact-.2,impact+.06)
+    const down=smoothstep(dying,.16,.84), vanish=smoothstep(dying,.58,1)
+    const recoil=Math.max(hit,dying>0?1-smoothstep(dying,.12,.54):0)
+    const twist=sin(offset)>0?1:-1
     walk=lerp(walk,speed,1-Math.exp(-dt*21))
-    const pace=air?0:walk
+    const pace=air?0:walk*(1-move)*(1-recoil)
     cycle+=dt*(2.3+pace*9.5)
-    const step=cycle+offset, breath=sin(time*3+offset),lunge=smoothstep(attack,.72,1),
-      raise=smoothstep(attack,0,.67),flinch=hit*.52
-    const torso=bones[body],headJoint=bones[head]
-    torso.position.z=lunge*.17
-    torso.rotation.set(.19+.15*pace-.21*raise+.39*lunge-flinch,.17*sin(step)*pace-.19*raise,
-      .035*breath+.16*flinch)
-    headJoint.rotation.set(-.27+.036*breath-.11*pace+.21*raise,.17*sin(step+PI)*pace,-.07*breath)
+    const step=cycle+offset, breath=sin(time*3+offset)
+    const torso=bones[body],pelvis=bones[hips],neck=bones[head]
+    const yaw=(move-slam)*lerp(-.76,.92,cut)+recoil*twist*.55+.13*sin(step)*pace
+    const lean=.18+.16*pace+move*.06+advance*.18-.89*leap+.62*land-.92*recoil
+    const roll=(move-slam)*side*lerp(.26,-.21,cut)+twist*(.37*recoil+.96*down)
+    pelvis.position.z=.32*advance-.19*recoil-.37*down
+    pelvis.position.x=side*(move-slam)*.1+.22*twist*down
+    pelvis.rotation.set(.028,.2*yaw,.03*breath+.35*twist*down,'YXZ')
+    torso.rotation.set(lean-.3*down,.8*yaw,roll,'YXZ')
+    neck.rotation.set(-.19-.52*lean+.056*breath+.36*down,-.79*yaw,-.5*roll,'YXZ')
+    bones[cape].rotation.set(-lean*.64+.32*pace+.37*advance+.071*breath,.65*yaw,-.26*roll,'YXZ')
     for(const {s,upper,lower} of arms){
       const swing=sin(step)*s*pace
-      const r=bones[upper].rotation
-      r.x=-.13-.65*swing-.51*raise-1.26*lunge+.4*flinch
-      r.z=s*(.31+.11*breath+.94*raise-1.25*lunge+.3*flinch)
-      r.y=-s*.22
-      bones[lower].rotation.x=-.65-.34*swing-.73*raise+1.17*lunge
-      bones[lower].rotation.z=-s*.12
+      const idlePitch=-.17-.65*swing, idleYaw=-s*.22, idleSpread=s*(.36+.09*breath)
+      let pitch,yawArm,spread,bend
+      if(strike===2){
+        // Both hands rise above the horns, then drive down into the road.
+        const lift=smoothstep(attack,.105,.374)
+        pitch=lerp(-.51,-2.92,lift)+1.52*land
+        yawArm=s*.18
+        spread=s*(.3+.36*(1-lift))
+        bend=-.84+.51*lift+.28*land
+      }else if(s===side){
+        // Right horizontal rake, then a low left backhand rising to shoulder height.
+        pitch=strike===0?lerp(-1.81,-1.27,cut):lerp(-.87,-2.18,cut)
+        yawArm=strike===0?lerp(-.71,.66,cut):lerp(-.77,.97,cut)
+        spread=s*.08
+        bend=-.85*(1-cut)-.08-.43*follow
+      }else{
+        pitch=.25-.51*cut
+        yawArm=s*(.58+.33*cut)
+        spread=s*(.58+.45*cut)
+        bend=-1.32+.69*cut
+      }
+      const lift=recoil+(air?.42:0)
+      bones[upper].rotation.set(
+        lerp(idlePitch,pitch,move)+.47*lift-.4*down,
+        lerp(idleYaw,yawArm,move)+.37*s*lift,
+        lerp(idleSpread,spread,move)+s*(.76*lift+.36*down),'YXZ')
+      bones[lower].rotation.set(lerp(-.67-.34*swing,bend,move)+.34*lift,0,-s*.11)
     }
-    // Solve the hip height from the lowest toe or heel on both boots.
-    // Keep an airborne target free of ground correction during a launch.
+    // Plant the lowest sole even when the other knee is folded into a jump.
     let footY=0
     for(const {s,thigh,shin} of legs){
       const stride=sin(step)*s*pace
-      const bend=air?.6+.26*s:.19+.65*Math.max(0,-s*cos(step))*pace
-      bones[thigh].rotation.set(-.31-.67*stride-.31*bend-.23*s*raise-(air?.36*s:0),0,s*.137)
-      bones[shin].rotation.x=bend+.21*raise
+      const brace=move*(.48-.13*s*side)+land*.76+leap*(.62+s*.34)
+      const bend=(air?.64+.26*s:.28+.72*Math.max(0,-s*cos(step))*pace)+brace+1.17*down
+      const stance=s*side*(.43*advance-.21*move)
+      bones[thigh].rotation.set(-.54*bend-.69*stride-stance-(air?.36*s:0)-.43*recoil-.72*down,
+        s*.09,s*(.18+.19*move+.18*down))
+      bones[shin].rotation.x=bend
       if(!air) for(const z of [-.08,.221]){
         sole.set(0,-.488,z).applyQuaternion(bones[shin].quaternion).add(bones[shin].position)
           .applyQuaternion(bones[thigh].quaternion).add(bones[thigh].position)
-          .applyQuaternion(torso.quaternion)
+          .applyQuaternion(pelvis.quaternion)
         footY=Math.min(footY,sole.y)
       }
     }
-    torso.position.y=air?.89:-footY+.005*breath
-    mat.color.setRGB(1+hit*30+raise*.44,1+hit*18,1+hit*19)
-    flare.material.opacity=.52+.07*breath+.41*raise
-    flare.scale.x=.47+.33*raise
+    pelvis.position.y=lerp(air?.89:-footY+.005*breath,.205,down)+.54*leap
+    // Apply dissolution to this instance, preserving the shared geometry.
+    mesh.scale.setScalar(1-.85*vanish)
+    mat.transparent=dying>0
+    mat.opacity=1-vanish
+    mat.color.setRGB(1+hit*26+move*.77+5*vanish,1+hit*15-.65*vanish,1+hit*18-.42*vanish)
+    flare.material.opacity=(.52+.07*breath+.4*move)*(1-down)
+    flare.scale.x=.47+.31*move
   }
-  update(0,0,{speed:0,attack:0,hit:0,air:false})
+  update(0,0,{})
   return {root,update}
 }

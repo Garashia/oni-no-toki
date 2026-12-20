@@ -22,51 +22,35 @@ export function cpuRenderer(canvas) {
     cam.updateMatrixWorld(true);
     drawActor(ctx,root,cam);
   }
-  function streaks(cam,fx){
-    ctx.save();ctx.globalCompositeOperation='lighter';
-    for(const arc of fx.arcs){
-      if(!arc.visible)continue;
-      arc.updateMatrixWorld(true);
-      ctx.globalAlpha=arc.material.opacity;ctx.fillStyle=arc.material.color.getStyle();
-      ctx.strokeStyle=ctx.fillStyle;ctx.lineWidth=2;ctx.beginPath();
-      for(let k=0;k<2;k++)for(let i=0;i<=36;i++){
-        const u=k?1-i/36:i/36,a=-.6+4.6*u;
-        const r=1-(k?.09:0)*Math.sin(Math.PI*u);
-        project(point.set(Math.cos(a)*r,Math.sin(a)*r,0).applyMatrix4(arc.matrixWorld),cam);
-        if(i===0&&!k)ctx.moveTo(point.x,point.y);else ctx.lineTo(point.x,point.y);
-      }
-      ctx.stroke();ctx.globalAlpha*=.56;ctx.fill();
-    }
-    ctx.globalAlpha=1;
-    for(const s of fx.parts){
-      project(point.set(s.x,s.y,s.z),cam);
-      if(point.z>1)continue;
-      const left=.06*(1-s.t/s.life);
-      project(tail.set(s.x-s.vx*left,s.y-s.vy*left,s.z-s.vz*left),cam);
-      ctx.strokeStyle='#'+s.c.toString(16).padStart(6,'0');ctx.lineWidth=2;
-      ctx.beginPath();ctx.moveTo(point.x,point.y);ctx.lineTo(tail.x,tail.y);ctx.stroke();
-    }
-    ctx.restore();
-  }
-  function play(cam,g,hero,watcher,mob,fx){
+  function play(cam,g,hero,watcher,mob,fx,wheel){
     cam.updateMatrixWorld(true);
-    ctx.save();drawStreet(ctx,cam,g.time,g.p.s,g.warning);ctx.restore();
+    ctx.save();drawStreet(ctx,cam,g.time,g.p.s,g.warning,{x:g.p.x,s:g.p.s,power:g.impact});ctx.restore();
     const actors=[watcher,hero];
     ctx.save();
     for(let i=-1;i<mob.length;i++){
       const e=i===-1?g.p:g.enemies[i];
-      if(!e || e.s<g.p.s-3.9)continue;
+      if(!e || e.dying>=1 || e.s<g.p.s-3.9)continue;
       const unit=i===-1?hero:mob[i].shade;
       if(i!==-1)actors.push(unit);
       tail.set(e.x,0,-e.s);
       const scale=metres(tail,cam);project(tail,cam);
       ctx.fillStyle='rgba(2,4,16,.49)';
       ctx.beginPath();ctx.ellipse(tail.x,tail.y,.72*scale,.2*scale,0,0,Math.PI*2);ctx.fill();
-      if(e.wind>0){
-        ctx.strokeStyle='rgba(255,42,46,'+(.45+e.wind*.55)+')';
-        const r=scale*(.7+1.25*e.wind);
-        ctx.lineWidth=scale*.067;
-        ctx.beginPath();ctx.ellipse(tail.x,tail.y,r,.32*r,0,0,Math.PI*2);ctx.stroke();
+      if(i>=0 && mob[i].danger.visible){
+        const ring=mob[i].danger;
+        for(const part of [ring,...ring.children]){
+          ctx.strokeStyle=part.material.color.getStyle();
+          ctx.globalAlpha=part.material.opacity;
+          ctx.beginPath();
+          const r=ring.scale.x*(part===ring?1:part.scale.x);
+          ctx.lineWidth=Math.max(1.4,scale*(part===ring?.042:.074));
+          for(let j=0;j<=48;j++){
+            const a=j*Math.PI/24;
+            project(tail.set(e.x+r*Math.cos(a),.05,-e.s+r*Math.sin(a)),cam);
+            if(j)ctx.lineTo(tail.x,tail.y);else ctx.moveTo(tail.x,tail.y);
+          }
+          ctx.stroke();ctx.globalAlpha=1;
+        }
       }
     }
     ctx.restore();
@@ -82,7 +66,7 @@ export function cpuRenderer(canvas) {
       ctx.fillStyle='#ff564d';
       for(const bar of hpBar.children)if(bar.visible)ctx.fillRect(tail.x+scale*(bar.position.x-.13),tail.y,.26*scale,Math.max(1.5,scale*.047));
     }
-    streaks(cam,fx);
+    fx.paint(ctx,cam);wheel.paint(ctx,cam);
   }
   return {domElement:canvas,play,renderPortrait,setSize};
 }

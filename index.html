@@ -48,12 +48,18 @@
   <div id="clock"></div>
   <div id="rank" hidden><b></b><div><span></span> HIT</div><i></i></div>
   <div id="mission"><svg><use href="#gate"/></svg><span id="metres"></span><span id="kills"></span></div>
-  <div id="notice" aria-live="polite"></div><div id="charged" hidden>見切り　✦　次撃強化</div>
-  <div id="shortcuts"><span><kbd>WASD</kbd> 移動</span><span><kbd>J</kbd> 斬撃</span><span><kbd>K</kbd> 打ち上げ</span><span><kbd>Space</kbd> 疾走</span></div>
+  <div id="notice" aria-live="polite"></div><div id="charged" hidden>✦　次撃強化　✦</div>
+  <div id="ambush" hidden>▼　背後に注意　▼</div>
+  <button id="wheel" data-act="wheel" hidden>
+    <svg viewBox="0 0 48 48" aria-hidden="true"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M24 0Q34 9 32 16L48 24Q39 34 32 32L24 48Q14 39 16 32L0 24Q9 14 16 16ZM24 19a5 5 0 1 0 .01 10A5 5 0 0 0 24 19"/></svg>
+    <kbd>L</kbd><span>旋回手裏剣</span><i></i>
+  </button>
+  <div id="shortcuts"><span><kbd>WASD</kbd> 移動</span><span><kbd>J</kbd> 斬撃</span><span><kbd>K</kbd> 打ち上げ</span><span><kbd>Space</kbd> 疾走</span><span><kbd>L</kbd> 手裏剣</span></div>
   <div id="touch"><div id="stick"><i></i></div><div id="touchActions">
     <button data-act="dash">疾走</button><button data-act="launch">打上</button><button data-act="slash">斬</button>
   </div></div>
 </section>
+<div id="curtains"></div>
 <div id="tools">
   <button class="circle" id="sound" title="音を消す" aria-label="音を消す"><svg><use href="#volume"/></svg></button>
   <button class="circle" id="full" title="全画面" aria-label="全画面"><svg><use href="#expand"/></svg></button>
@@ -66,10 +72,12 @@
     <p class="lead">90秒以内に影を12体以上倒し、160 m先の鳥居をくぐれ。</p>
     <ol>
       <li><b>斬り進め</b>最寄りの影を自動で狙う。斬撃は長押しで三連斬り。打ち上げてから斬ると空中追撃。</li>
-      <li><b>赤で止まれ</b>「だるまさんがころんだ」の最後の「だ」が終わるまでに操作をすべて離す。鬼に見つかると体力が1つ減る。</li>
+      <li><b>赤で止まれ</b>「だるまさんがころんだ」の最後の「だ」が終わるまでに移動・斬撃・打ち上げ・疾走を離す。動くと鬼に見つかり、転倒して体力が1つ減る。</li>
+      <li><b>静止中に手裏剣</b>赤の間に L か金のボタンで3枚が旋回。近くの影を削るか、もう一度押して遠くの影に射出。展開は赤ごとに1回。</li>
       <li><b>見切りを狙え</b>ゲージの金色の区間（最後の0.32秒）で操作を離し、静止を守ると次の一撃が広範囲に。赤の間は連撃も途切れない。</li>
+      <li><b>三連撃をかわす</b>影の足元の輪が重なる直前に疾走すると、反撃の一閃が使える。三撃目の叩きつけに注意。</li>
     </ol>
-    <div class="bindings"><div><kbd>WASD</kbd> / 矢印　移動</div><div><kbd>J</kbd> / 左クリック　斬撃</div><div><kbd>K</kbd> / 右クリック　打ち上げ</div><div><kbd>Space</kbd>　疾走・回避</div></div>
+    <div class="bindings"><div><kbd>WASD</kbd> / 矢印　移動</div><div><kbd>J</kbd> / 左クリック　斬撃</div><div><kbd>K</kbd> / 右クリック　打ち上げ</div><div><kbd>Space</kbd>　疾走・回避</div><div><kbd>L</kbd>　手裏剣・射出</div></div>
     <p class="note">スマホでは左のスティックで移動し、右のボタンで攻撃。<br>途中で止めるときは右上の一時停止か Esc キー。</p>
     <button class="primary" id="got">戻る</button>
   </div>

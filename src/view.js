@@ -4,7 +4,10 @@ import {createStreet} from './street.js';
 import {createShade,createWatcher} from './oni.js';
 
 import {cpuRenderer} from './canvas.js';
-const TAU=Math.PI*2;
+import {effects} from './impact.js';
+import {createWheel} from './wheel.js';
+import {createPost} from './post.js';
+import {strikes} from './rules.js';
 const ease=(a,b,t)=>a+(b-a)*(1-Math.exp(-t));
 const rand=()=>Math.random()-.5;
 function lights(scene){
@@ -13,7 +16,7 @@ function lights(scene){
   scene.add(key,edge,new T.HemisphereLight(0xf6f6ff,0x8488ee,1.35));
 }
 function renderer(canvas){
-  const options={alpha:true,antialias:true,powerPreference:'high-performance'};
+  const options={alpha:true,antialias:canvas.id==='portrait',powerPreference:'high-performance'};
   const context=canvas.getContext('webgl2',options);
   return context?new T.WebGLRenderer({canvas,context,...options}):cpuRenderer(canvas);
 }
@@ -53,78 +56,27 @@ function paintShadow(){
   r.addColorStop(0,'rgba(1,2,13,.92)');r.addColorStop(.45,'rgba(1,4,14,.66)');r.addColorStop(1,'rgba(1,3,15,0)');
   g.fillStyle=r;g.fillRect(0,0,128,128);return new T.CanvasTexture(c);
 }
-function effects(scene){
-  const m=new T.MeshBasicMaterial({toneMapped:false,transparent:true,blending:T.AdditiveBlending,depthWrite:false});
-  const spark=new T.InstancedMesh(new T.OctahedronGeometry(1),m,220);
-  spark.frustumCulled=false;scene.add(spark);
-  const parts=[],dummy=new T.Object3D(),color=new T.Color();
-  const arcs=[];
-  for(let i=0;i<5;i++){
-    const mesh=new T.Mesh(new T.RingGeometry(.91,1,64,1,-.6,4.6),new T.MeshBasicMaterial({
-      side:T.DoubleSide,transparent:true,depthWrite:false,blending:T.AdditiveBlending}));
-    mesh.visible=false;scene.add(mesh);arcs.push(mesh);
-  }
-  function event(key,e,g){
-    const p=g.p;
-    if(['slash','launch','burst'].includes(key)){
-      const arc=arcs.shift();arcs.push(arc);
-      arc.position.set(p.x,p.y+1,-p.s);
-      arc.rotation.order='YXZ';
-      arc.rotation.set(key==='launch'?.08:1.57+(e===0?.38:e===1?-.38:0),p.face+(key==='launch'?1.6:0),-.38);
-      arc.material.color.set(key==='burst'?0xffd375:key==='launch'?0xaafaff:0xff394c);
-      arc.userData={life:0,len:key==='burst'?.49:.25,size:key==='burst'?6.3:key==='launch'?2:2.42,reverse:e===1?-1:1};
-      arc.visible=true;
-    }
-    const n={kill:32,hit:16,dash:18,burst:58,hurt:22,caught:36}[key];
-    if(!n)return;
-    const at=key==='kill'||key==='hit'?e:p;
-    for(let j=0;j<n;j++){
-      const a=Math.random()*TAU,r=2+Math.random()*(key==='burst'?18:8);
-      parts.push({x:at.x,y:at.y+1+rand()*.5,z:-at.s,vx:Math.cos(a)*r,vy:rand()*10+1,vz:Math.sin(a)*r,
-        life:.16+Math.random()*.33,t:0,c:key==='dash'?0x60faff:key==='burst'||j%4===0?0xffcc62:key==='hit'?0xff9972:0xff234b});
-    }
-    if(parts.length>220)parts.splice(0,parts.length-220);
-  }
-  function update(dt){
-    for(const arc of arcs)if(arc.visible){
-      const d=arc.userData,k=(d.life+=dt)/d.len;
-      if(k>=1){arc.visible=false;continue}
-      arc.scale.setScalar(d.size*(.45+.6*(1-(1-k)**3)));
-      arc.rotation.z+=d.reverse*dt*8;
-      arc.material.opacity=.8*Math.sin(Math.PI*k)**.6;
-    }
-    let n=0;
-    for(const s of parts){
-      s.t+=dt;if(s.t>=s.life)continue;
-      s.x+=dt*s.vx;s.y+=dt*s.vy;s.z+=dt*s.vz;s.vy-=dt*14;
-      dummy.position.set(s.x,s.y,s.z);dummy.lookAt(s.x+s.vx,s.y+s.vy,s.z+s.vz);
-      const w=1-s.t/s.life;
-      dummy.scale.set(.035*w,.025*w,.36*w);dummy.updateMatrix();
-      spark.setMatrixAt(n,dummy.matrix);spark.setColorAt(n,color.set(s.c));parts[n++]=s;
-    }
-    parts.length=n;spark.count=n;spark.instanceMatrix.needsUpdate=true;
-    if(spark.instanceColor)spark.instanceColor.needsUpdate=true;
-  }
-  return {arcs,parts,update,event,clear(){parts.length=0;for(const a of arcs)a.visible=false}};
-}
 let engine;
 export function prepare(){
   if(engine){engine.reset();return engine}
   const gl=renderer(document.querySelector('#world'));
   const scene=new T.Scene(),cam=new T.PerspectiveCamera(54,1,.09,250);
   lights(scene);
-  const street=gl.play?()=>{}:createStreet(scene),watcher=createWatcher(),fx=effects(scene);
+  const street=gl.play?()=>{}:createStreet(scene),watcher=createWatcher(),fx=effects(scene,!!gl.play,hero.root);
+  const wheel=createWheel(scene,!!gl.play),post=gl.play?null:createPost(gl);
   const mat=new T.MeshBasicMaterial({map:paintShadow(),transparent:true,depthWrite:false});
   const shadow=()=>{
     const mesh=new T.Mesh(new T.PlaneGeometry(2.1,1.48),mat);
     mesh.rotation.x=-Math.PI/2;scene.add(mesh);return mesh;
   };
-  const blob=shadow();
+  const blob=shadow(),white=new T.Color(0xffffff);
   scene.add(watcher.root);
   const mob=Array.from({length:8},()=>{
     const shade=createShade(),mark=shadow();
-    const danger=new T.Mesh(new T.RingGeometry(1.01,1.08,36),new T.MeshBasicMaterial({color:0xff161e,transparent:true}));
+    const danger=new T.Mesh(new T.RingGeometry(.976,1,72),new T.MeshBasicMaterial({color:0xff4624,transparent:true,depthWrite:false,side:T.DoubleSide}));
     danger.rotation.x=-Math.PI/2;
+    const pulse=new T.Mesh(new T.RingGeometry(.945,1,72),danger.material.clone());
+    danger.add(pulse);
     const hpBar=new T.Group();
     for(let i=0;i<3;i++){
       const seg=new T.Mesh(new T.PlaneGeometry(.26,.047),new T.MeshBasicMaterial({color:0xff5f58}));
@@ -134,10 +86,11 @@ export function prepare(){
     return {shade,mark,danger,hpBar};
   });
   const calm=matchMedia('(prefers-reduced-motion: reduce)').matches;
-  let quality=gl.play?1:1.38,frames=0,lag=0;
+  let prevMotion=-1,low=0,kick=0,orbit=0,quality=gl.play?1:1.38,frames=0,lag=0;
   function reset(){
     scene.add(hero.root);hero.root.visible=true;hero.root.rotation.y=0;
-    fx.clear();cam.position.set(0,3.3,5.4);frames=0;lag=0;
+    fx.clear();cam.position.set(0,3.3,5.4);cam.fov=54;cam.updateProjectionMatrix();
+    frames=lag=low=kick=orbit=0;prevMotion=-1;
   }
   function draw(g,dt){
     if(frames++>7){
@@ -149,43 +102,66 @@ export function prepare(){
       }
     }
     resize(gl,cam,quality);
-    const p=g.p,freeze=g.watching||g.hitstop>0;
-    const delta=freeze?0:dt;
-    street(dt,g.time,p.s,g.warning);
+    const p=g.p;
+    const reaction=['fall','down','rise'].includes(p.act);
+    // Sample the pose once on the contact frame before holding it.
+    const advance=prevMotion!==g.motion||(reaction&&!g.hitstop)||g.result==='win';
+    const delta=advance?(g.hitstop?Math.max(dt,.038):dt):0;
+    prevMotion=g.motion;
+    street(dt,g.time,p.s,g.warning,{x:p.x,s:p.s,power:g.impact});
     hero.root.position.set(p.x,p.y,-p.s);
     const diff=p.face-hero.root.rotation.y;
     hero.root.rotation.y+=Math.atan2(Math.sin(diff),Math.cos(diff))*(1-Math.exp(-delta*26));
-    hero.root.visible=p.inv<=0||g.watching||Math.sin(g.motion*32)>-.1;
-    hero.update(delta,{time:g.motion,speed:p.speed,action:p.act,phase:p.left>0?1-p.left/p.duration:0,combo:p.combo,air:p.y>.02,frozen:freeze});
-    blob.position.set(p.x,.031,-p.s);blob.scale.setScalar(1-p.y*.28);
-    const scare=calm?0:Math.sin(Math.PI*g.catchTime/.8)**2;
-    watcher.root.position.set(p.x*.68+Math.sin(g.time*.53)*(1-scare)*1.6,4.22-1.44*scare,-p.s-18+scare*17);
+    hero.root.visible=true;
+    hero.update(delta,{time:g.motion,speed:p.speed,action:p.act,phase:1-Math.max(0,p.left)/p.duration,combo:p.combo,air:p.y>.02,frozen:!advance});
+    blob.position.set(p.x,.031,-p.s);blob.scale.setScalar(1-p.y*.28+(reaction?.28:0));
+    const scare=calm?0:Math.sin(Math.PI*g.catchTime/.86)**2;
+    watcher.root.position.set(p.x*.68+Math.sin(g.time*.53)*(1-scare)*1.6,4.22-1.17*scare,-p.s-18+scare*15.4);
     watcher.update(dt,g.time,g.warning,g.watching);
     for(const [i,{shade,mark,danger,hpBar}] of mob.entries()){
       const e=g.enemies[i];
-      shade.root.visible=mark.visible=!!e;
-      danger.visible=!!e?.wind;hpBar.visible=false;
+      shade.root.visible=mark.visible=!!e && e.dying<1;
+      danger.visible=!!e?.wind&&!e.spent&&e.hp>0&&!g.result;hpBar.visible=false;
       if(!e)continue;
-      shade.root.position.set(e.x,e.y,-e.s);
+      shade.root.position.set(e.x+e.hit*.035*Math.sin(g.motion*90),e.y,-e.s);
       shade.root.rotation.y=e.face;
-      shade.update(delta,g.motion,{speed:e.speed,attack:e.wind,hit:e.hit,air:e.y>.04});
-      mark.position.set(e.x,.03,-e.s);
-      if(e.wind){danger.position.set(e.x,.034,-e.s);danger.scale.setScalar(.7+e.wind*1.25);danger.material.opacity=.35+.65*e.wind}
-      if(Math.abs(e.s-p.s)<7 && e.hp>0){
-        hpBar.visible=true;hpBar.position.set(e.x,e.y+2.18,-e.s);
+      shade.update(delta,g.motion,{speed:e.speed,attack:e.wind,hit:e.hit,air:e.y>.04,strike:e.strike,dying:e.dying});
+      mark.position.set(e.x,.03,-e.s);mark.scale.setScalar(1-e.dying);
+      if(danger.visible){
+        const attack=strikes[e.strike], progress=e.wind/attack.contact;
+        danger.position.set(e.x,.05,-e.s);danger.scale.setScalar(attack.reach);
+        danger.material.color.set([0xff8a26,0xff3933,0xff2391][e.strike]);
+        danger.material.opacity=.46+progress*.48;
+        const pulse=danger.children[0];
+        pulse.scale.setScalar(.14+.86*progress);
+        pulse.material.color.copy(danger.material.color).lerp(white,progress**4);
+        pulse.material.opacity=.86;
+      }
+      if(Math.abs(e.s-p.s)<7 && e.hp>0 && !g.result){
+        const leap=e.strike===2?.54*Math.sin(Math.PI*T.MathUtils.smoothstep(e.wind,.205,.665))*T.MathUtils.smoothstep(e.wind,0,.3828):0;
+        hpBar.visible=true;hpBar.position.set(e.x,e.y+2.18+leap,-e.s);
         hpBar.children.forEach((c,j)=>{c.visible=j<e.hp;c.position.x=(j-(e.hp-1)/2)*.31});
       }
     }
-    fx.update(delta);
-    const s=calm?0:g.shake, mobile=cam.aspect<.91;
-    const offset=mobile?0:.42;
-    cam.position.set(ease(cam.position.x,p.x*.8+offset,dt*11)+rand()*s,
-      3.3+p.y*.44+rand()*s, -p.s+5.4+(mobile?.7:0));
-    cam.lookAt(p.x*.7,1.2+p.y*.32,-p.s-4.2);
-    const fov=ease(cam.fov,(mobile?63:54)+(calm?0:p.act==='dash'?8:-g.warning*2),dt*8);
+    fx.update(g.hitstop>0?0:dt,g);wheel.update(g);
+    const mobile=cam.aspect<.91, won=g.result==='win';
+    const s=calm?0:g.shake, dash=p.act==='dash'&&!g.watching?1:0;
+    const finale=calm?0:T.MathUtils.smoothstep(g.finishTime,0,won?1.1:1.65);
+    low=ease(low,calm?0:reaction?(p.act==='rise'?0:1):0,dt*5);
+    kick=ease(kick,calm?0:g.impact*g.impactSide*(g.heavy?1:.48),dt*21);
+    // Keep the full 5 m sweep in frame on a narrow phone.
+    orbit=calm?(cam.aspect<.7?.65:0):ease(orbit,cam.aspect<.7 && (g.wheel>0||g.watching&&!g.spent&&!g.seen)?1:0,dt*6);
+    const offset=(mobile?0:.42)+low*.86+finale*(won?-1.6:.96);
+    cam.position.set(ease(cam.position.x,p.x*.8+offset,dt*11)+rand()*s+kick*.025,
+      3.3+orbit*.66+p.y*.44+rand()*s-low*1.05-(won?.87:.24)*finale,
+      -p.s+5.4+(mobile?.7:0)+orbit*2.22-Math.abs(kick)*.19-finale*1.35);
+    cam.lookAt(p.x*(.7+orbit*.3)+kick*.2,1.2+p.y*.32-low*.63,-p.s-4.2+2.85*low+finale*.94);
+    cam.rotateZ(kick*.024+low*.037);
+    const fov=ease(cam.fov,(mobile?63:54)+orbit*6+(calm?0:dash*8-g.warning*2-Math.abs(kick)*4-g.slow*9),dt*10);
     if(Math.abs(fov-cam.fov)>.01){cam.fov=fov;cam.updateProjectionMatrix()}
-    if(gl.play)gl.play(cam,g,hero,watcher,mob,fx);
-    else gl.render(scene,cam);
+    if(gl.play)gl.play(cam,g,hero,watcher,mob,fx,wheel);
+    else post(scene,cam,{time:g.time,warning:g.warning,watching:g.watching,hit:g.impact,heavy:g.heavy,
+      dash,hurt:g.flash,wheel:Math.min(1,g.wheel*4),calm,quality});
   }
   engine={draw,reset,event:fx.event};reset();return engine;
 }

@@ -1,7 +1,7 @@
 // Software scenery. The background is raycast at a reduced resolution. The
 // skyline, signs, weather and foreground silhouettes use full canvas resolution.
 import {Matrix4} from 'three'
-import {storefronts} from './street.js'
+import {storefronts,streetArt} from './street.js'
 
 const tints=['#ff3b51','#32edff','#ff2740','#ff872e','#5dafff','#f52b62','#f73132','#1cc9ff']
 const cameraMatrix=new Matrix4()
@@ -38,11 +38,13 @@ function assets(){
   for(const s of [-1,1]){
     for(let i=-1;i<10;i++){
       const y=i*256+(s===1?0:128), j=mod(s===1?-i-1:i,8)
-      glow(c,256+s*104,y,173,tints[j],.29)
+      glow(c,256+s*104,y,173,tints[j],.31)
+      glow(c,256+s*122,y,88,tints[j],.39)
+      glow(c,256+s*51,y+66,85,'#39aaee',.09)
       for(let k=0;k<11;k++){
         const x=256+s*(74+rand()*91)
-        c.fillStyle=tints[j];c.globalAlpha=.04+rand()*.15
-        c.fillRect(x,y-62-rand()*52,rand()*6+2,116+rand()*126)
+        c.fillStyle=tints[j];c.globalAlpha=.07+rand()*.235
+        c.fillRect(x,y-105-rand()*65,rand()*6+2,157+rand()*150)
       }
       c.globalAlpha=.35
       c.drawImage(signs,j*160,0,160,576,256+s*109-17,y-92,34,175)
@@ -63,13 +65,41 @@ function assets(){
   for(const x of [0,438])c.fillRect(x,0,74,2048)
   c.fillStyle='#50576c'
   for(const x of [72,438])c.fillRect(x,0,4,2048)
+  c.fillStyle='#6f502c'
+  for(const x of [39,473])c.fillRect(x,0,7,2048)
+  c.fillStyle='#0a0b19'
+  for(let y=10;y<2048;y+=24){
+    c.fillRect(0,y,74,1);c.fillRect(438,y,74,1)
+  }
+  for(let y=90;y<2048;y+=230){
+    c.fillRect(80,y,8,18);c.fillRect(424,y,8,18)
+    const x=y%4===0?332:172
+    c.save()
+    c.fillStyle='#313348'
+    c.beginPath();c.arc(x,y,12,0,Math.PI*2);c.fill()
+    c.strokeStyle='#737f92';c.lineWidth=1;c.stroke()
+    c.strokeStyle='#10182f';c.lineWidth=1.5
+    c.beginPath();c.arc(x,y,9,0,Math.PI*2);c.stroke()
+    c.fillStyle='#171929'
+    for(let k=0;k<5;k++)c.fillRect(x-6,y-6+k*3,12,1)
+    c.restore()
+  }
+  for(let i=0;i<45;i++){
+    let x=rand()*353+79,y=rand()*2048
+    c.beginPath();c.moveTo(x,y)
+    for(let k=0;k<18;k++){
+      x+=rand()*6-2;y+=rand()*5-2
+      c.lineTo(x,y)
+    }
+    c.strokeStyle='#06071970';c.stroke()
+  }
   const pixel=c.getImageData(0,0,512,2048).data
   const wet=new Uint32Array(512*2048)
   for(let y=0;y<2048;y++){
     const ripple=(rand()-.5)*5
     for(let x=0;x<512;x++){
-      const grain=.61+rand()*.45
-      const dx=(x>76 && x<435 && Math.abs(x-256)<151)?Math.round(ripple+(rand()-.5)*6):0
+      const grain=.71+rand()*.42
+      const dx=(x>76 && x<435 && Math.abs(x-256)<151)?Math.round((ripple+(rand()-.5)*4.1)*.66):0
       const i=(y*512+x+dx)*4
       wet[y*512+x]=Math.min(255,pixel[i]*grain)|(Math.min(255,pixel[i+1]*grain)<<8)|(Math.min(255,pixel[i+2]*grain)<<16)
     }
@@ -87,7 +117,7 @@ function assets(){
   for(let i=0;i<65;i++)fog[i]=Math.round(255*Math.exp(-i*i*.00088))<<24
   const shops=new Uint32Array(walls.getContext('2d').getImageData(0,0,3072,768).data.buffer)
   const raster=canvas(1,1)
-  return {moon,signs,wet,shops,fog,raster,ctx:raster.getContext('2d'),frame:null,last:[]}
+  return {moon,signs,wet,shops,fog,raster,props:streetArt().image,ctx:raster.getContext('2d'),frame:null,last:[]}
 }
 
 function projectStreet(ctx,cam,art){
@@ -135,7 +165,7 @@ function projectStreet(ctx,cam,art){
   ctx.drawImage(raster,0,0,width,height)
 }
 
-export function drawStreet(ctx,cam,time,progress,alertLevel=0){
+export function drawStreet(ctx,cam,time,progress,alertLevel=0,light){
   const art=cache??=assets()
   const w=ctx.canvas.width,h=ctx.canvas.height, focal=h*.5*cam.projectionMatrix.elements[5]
   const m=cameraMatrix.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse).elements
@@ -155,6 +185,29 @@ export function drawStreet(ctx,cam,time,progress,alertLevel=0){
     ctx.fillRect(sx+i*1.74*r,sy+15.3*r-t,1.84*r,t)
   }
   projectStreet(ctx,cam,art)
+  // A few small moving highlights at the nearest raindrop positions.
+  ctx.strokeStyle='#c3e9ff40';ctx.lineWidth=.71
+  for(let i=0;i<64;i++){
+    const u=mod(i*.920175+Math.sin(i*.7)*.41,1)
+    const life=mod(time*(.53+u*.65)+i*.385,1)
+    const x=u*10.24-5.12, z=mod(i*.75343*12+progress,12)-progress-10
+    const p=at(x,0,z), radius=(.03+life*.124)*p[2]
+    if(p[0]<0 || p[0]>w || p[1]>h)continue
+    ctx.globalAlpha=(1-life)*.75
+    ctx.beginPath();ctx.ellipse(p[0],p[1],radius,radius*Math.min(.71,p[2]*3.3/focal),0,0,Math.PI*2);ctx.stroke()
+  }
+  ctx.globalAlpha=1
+  if(light?.power){
+    const [x,y,r]=at(light.x,0,-light.s)
+    ctx.save();ctx.translate(x,y);ctx.scale(1,.57)
+    ctx.globalCompositeOperation='lighter'
+    glow(ctx,0,0,r*2.87,'#ffda9e',light.power*.78)
+    ctx.restore()
+  }
+  function decal(n,x,y,z,width,height){
+    const [a,b,scale]=at(x,y,z)
+    ctx.drawImage(art.props,n*256,0,256,512,a-width*scale*.5,b-height*scale*.5,width*scale,height*scale)
+  }
   function line(a,b,color,weight){
     ctx.strokeStyle=color;ctx.lineWidth=Math.max(.65,weight)
     ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.stroke()
@@ -216,6 +269,7 @@ export function drawStreet(ctx,cam,time,progress,alertLevel=0){
       line(at(-7,5.56,z),at(7,5.56,z),'#d81730',k*.39)
       post(0,z,5.47,6.83,'#ffbf72',.84)
       post(0,z,5.53,6.76,'#121225',.75)
+      decal(2,0,6.13,z,.81,1.32)
       wire(at(-5.56,5.41,z),at(5.56,5.41,z),k*1.3,'#f5d2b2')
       for(let j=-4;j<=4;j++)post(j,z,4.35+.021*j*j,4.8+.021*j*j,'#ffefd9',.11)
       continue
@@ -236,9 +290,28 @@ export function drawStreet(ctx,cam,time,progress,alertLevel=0){
         post(u,b,2.24,3.1,'#141327',.044)
         post(u,b,2.25,2.86,'#ff3c25',.357)
         post(u,b,2.37,2.76,'#ff9869',.372)
+        decal(5,u,2.55,b,.29,.51)
         const lamp=at(u,2.55,b)
         glow(ctx,lamp[0],lamp[1],lamp[2]*1.1,'#ff352d',.54)
       }
+    }
+    if(n===1||n===7){
+      decal(1,7.07*s,1.05,z-1.32,1.04,1.81)
+      const [u,v,r]=at(7.07*s,1.52,z-1.32)
+      glow(ctx,u,v,r*1.21,'#60cfff',.41)
+    }
+    if(n===0||n===2||n===5){
+      post(6.37*s,z+.46,.19,.7,'#17243b',.1)
+      decal(0,6.37*s,1,z+.46,.56,1.15)
+      for(const dz of [-2.2,2.2]){
+        const [u,v,r]=at(5.56*s,0,z+dz)
+        ctx.fillStyle='#0e1221';ctx.fillRect(u-.24*r,v-.087*r,r*.48,r*.12)
+        ctx.fillStyle='#bd1532';ctx.beginPath()
+        ctx.moveTo(u-.19*r,v-.08*r);ctx.lineTo(u+.19*r,v-.08*r)
+        ctx.lineTo(u+.04*r,v-.73*r);ctx.lineTo(u-.04*r,v-.73*r);ctx.fill()
+        ctx.fillStyle='#f1d6ad';ctx.fillRect(u-.102*r,v-.5*r,.204*r,.093*r)
+      }
+      line(at(5.56*s,.52,z-2.2),at(5.56*s,.52,z+2.2),'#ce9530',.058*k)
     }
     for(const a of [-2.86,0,2.86]){
       post(5.94*s,z+a,.1,.91,'#323b55',.14)

@@ -85,7 +85,7 @@ kbd{font:600 12px Arial;padding:2px 6px;border:1px solid #c4cbd79c;border-radius
 #mission{position:absolute;display:flex;align-items:center;gap:.75em;bottom:5%;left:var(--pad);font:1.08em var(--jp);white-space:nowrap}
 #mission svg{font-size:1.35em;color:var(--gold)}#kills{padding-left:.85em;border-left:1px solid #ffffff54}
 #notice,#charged{position:absolute;text-align:center;left:50%;transform:translateX(-50%);width:100%;font:1.3em var(--jp);letter-spacing:.1em;bottom:18%;transition:opacity .16s;color:#fff5d5}
-#charged{color:var(--gold);bottom:10%;font-size:1em}
+#charged{color:var(--gold);bottom:9.5%;font-size:1em}
 #shortcuts{position:absolute;right:var(--pad);bottom:5%;display:flex;gap:1.2em;font-size:.8em}
 #touch{display:none}
 #stick,#touchActions button{border-radius:50%;position:absolute;pointer-events:auto;touch-action:none;border:1px solid #fff9;display:grid;place-items:center;background:#0a1026a1;font-family:var(--jp)}
@@ -131,7 +131,7 @@ body[data-view="game"] #full{display:none}
 .avatars{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .avatars button{font-size:clamp(13px,2.1vh,17px);letter-spacing:.055em}
 #portrait{height:clamp(168px,30vh,360px)}
-#notice{bottom:12%}
+#notice{bottom:15%}
 @media(pointer:coarse),(max-width:760px){#notice{bottom:33%}}
 @media(max-height:545px) and (orientation:landscape){#notice{bottom:15%}}
 #meter{position:relative}
@@ -154,3 +154,23 @@ body[data-view="game"] #full{display:none}
   #openFile{width:calc(57% - 17px);font-size:14px}
   #selectAvatar .note{font-size:11px;line-height:1.45}
 }
+
+#ambush{position:absolute;bottom:22%;left:50%;transform:translateX(-50%);font:bold 1em var(--ui);color:#ffb08a;letter-spacing:.12em;white-space:nowrap;text-shadow:0 2px 5px #000,0 0 10px red}
+#wheel{position:absolute;pointer-events:auto;touch-action:none;left:var(--pad);top:29%;display:flex;gap:.55em;align-items:center;
+  padding:.5em 1.45em .5em .65em;border-top:1px solid #f0d396ad;color:#ffe5ae;background:linear-gradient(105deg,#190f0ef2,#422212d6 74%,#43110b33);font:1.07em var(--jp);letter-spacing:.09em}
+#wheel svg{width:2em;height:2em;filter:drop-shadow(0 0 6px #ff9612);animation:spin 7s linear infinite}
+#wheel.active svg{animation-duration:1.3s}
+#wheel.active{color:#fff7dc;background:linear-gradient(105deg,#88380d,#451b04c9 74%,#43110b33)}
+#wheel.down{filter:brightness(1.5)}
+#wheel i{position:absolute;inset:auto 0 0;height:3px;transform-origin:left;background:#ffe7a6;box-shadow:0 0 8px #ffba42}
+#curtains{position:absolute;inset:0;border-top:0 solid #050409;border-bottom:0 solid #050409;transition:border-width .5s;pointer-events:none}
+#curtains.end{border-width:6.5vh}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (pointer:coarse),(max-width:760px){
+ #wheel{top:auto;bottom:calc(6% + clamp(115px,21vmin,180px));left:5%;font-size:1.04em;min-height:48px}
+ #wheel kbd{display:none}#ambush{bottom:40%}
+}
+@media (max-height:545px) and (orientation:landscape){
+ #wheel{top:31%;bottom:auto;font-size:1em;min-height:42px}#ambush{bottom:24%}
+}
+@media(prefers-reduced-motion:reduce){#wheel svg{animation:none}#injury{background:radial-gradient(ellipse,transparent 50%,#e6001977 96%)}}
