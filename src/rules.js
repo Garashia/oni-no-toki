@@ -1,5 +1,6 @@
 // World units are metres. +s is forward, and maps to -Z in Three.js.
-export const GOAL=160, QUOTA=12, LIMIT=90, HP=5;
+import {compileCourse,stages} from './courses.js';
+export const GOAL=compileCourse(stages[0]).goal, QUOTA=stages[0].quota, LIMIT=stages[0].limit, HP=5;
 export const syllables=[...'だるまさんがころんだ'];
 export const grade=n=>n>=36?'SSS':n>=26?'SS':n>=17?'S':n>=10?'A':n>=5?'B':n>=2?'C':'D';
 export const strikes=[
@@ -14,15 +15,22 @@ const clamp=(x,min,max)=>Math.max(min,Math.min(x,max));
 const dist=(p,e)=>Math.hypot(p.x-e.x,p.s-e.s);
 const falling=p=>['fall','down','rise'].includes(p.act);
 const tick=(value,dt)=>Math.max(0,value-dt);
-export function game(onEvent=()=>{}){
-  const p={x:0,s:0,y:0,vy:0,face:0,speed:0,hp:HP,inv:0,dashCD:0,act:'idle',left:0,duration:1,combo:0,chain:0,
+export function game(onEvent=()=>{},stage=stages[0],from=0){
+  const course=compileCourse(stage), {goal:GOAL,limit:LIMIT}=course;
+  // Only the editor may start at a later section. There the test ends at
+  // the gate, even when most of the shadows were in skipped sections.
+  const practice=!stage.id&&Number.isInteger(from)&&course.segments[from]?from:0;
+  const entry=course.segments[practice], QUOTA=practice?0:course.quota;
+  const floor=s=>course.at(s).y;
+  const radius=.30;
+  const p={x:entry.x0,s:entry.start,y:0,vy:0,face:0,speed:0,hp:HP,inv:0,dashCD:0,act:'idle',left:0,duration:1,combo:0,chain:0,
     pending:null,buffer:null,knockX:0,knockS:0,knockY:0,grounded:false};
-  const g={p,enemies:[],time:0,motion:0,remaining:LIMIT,score:0,kills:0,streak:0,style:0,best:0,comboTime:0,
+  const g={p,course,practice,beltTime:0,blocked:null,enemies:[],time:0,motion:0,remaining:LIMIT,score:0,kills:0,streak:0,style:0,best:0,comboTime:0,
     cycle:0,beat:-1,clock:0,turn:times[0],watching:false,warning:0,seen:false,perfect:false,charge:false,
     perfects:0,result:null,shake:0,flash:0,catchTime:0,hitstop:0,impact:0,heavy:false,impactSide:1,
     stars:[],wheel:0,spent:false,starKills:0,evades:0,slow:0,finishTime:0,danger:0,lastDamage:null};
   const emit=(name,data)=>onEvent(name,data,g);
-  let next=7,serial=0,lastMove=-10,lastSkill='',lastHitAt=-3,wheelHeld=false,previous={};
+  let next=p.s+7,serial=0,lastMove=-10,lastSkill='',lastHitAt=-3,wheelHeld=false,previous={};
   function action(name,duration){
     p.act=name;p.left=p.duration=duration;
   }
@@ -30,6 +38,9 @@ export function game(onEvent=()=>{}){
     const id=++serial;
     g.enemies.push({id,x,s,y:0,vy:0,hp,max:hp,hit:0,stun:0,wind:0,recover:.4,speed:0,face:0,
       strike:0,spent:false,dying:0,vx:0,vs:0,starCD:0});
+    const e=g.enemies.at(-1);
+    e.x+=course.at(s).x;
+    constrain(e,s);
   }
   function populate(){
     g.enemies=g.enemies.filter(e=>e.dying<1 && e.s>p.s-8 && e.s<p.s+35);
@@ -38,7 +49,7 @@ export function game(onEvent=()=>{}){
       const lane=lanes[serial%lanes.length];
       spawn(lane,next,next<50?2:3);
       if(next>22 && serial%3===0)spawn(-lane*.8,next+1.4,2);
-      next+=next<28?8:7;
+      next+=course.gap+(next<28?1:0);
     }
     if(next>GOAL && g.kills<QUOTA && p.s>GOAL-15 && g.enemies.length<3)
       spawn((serial%2?1:-1)*3.9,Math.min(p.s+4,GOAL+1),2);
@@ -58,8 +69,53 @@ export function game(onEvent=()=>{}){
     g.shake=Math.max(g.shake,strength);
     g.impact=1;g.heavy=heavy;g.impactSide=side;
   }
-  function displace(x,s){
-    p.x=clamp(p.x+x,-5.05,5.05);p.s=clamp(p.s+s,0,GOAL);
+  // y is always the actor's height *above* the track. Transitions between
+  // sections share a centreline so a moving step can carry a still passenger.
+  function constrain(a,oldS){
+    let lane=course.at(a.s);
+    const edge=lane.width/2-radius;
+    a.x=clamp(a.x,lane.x-edge,lane.x+edge);
+    for(const b of course.blocks){
+      const range=b.depth/2+radius,half=b.width/2+radius;
+      if(Math.abs(a.x-b.x)>=half)continue;
+      if(oldS<=b.s-range && a.s>b.s-range){
+        a.s=b.s-range;
+        if(a===p)g.blocked=b;
+      }else if(oldS>=b.s+range && a.s<b.s+range){
+        a.s=b.s+range;
+        if(a===p)g.blocked=b;
+      }else if(Math.abs(a.s-b.s)<range){
+        const sign=b.gate==='left'?1:b.gate==='right'?-1:a.x>=b.x?1:-1;
+        a.x=b.x+sign*(half+.005);
+      }
+    }
+    if(course.blocks.length){
+      lane=course.at(a.s);
+      a.x=clamp(a.x,lane.x-lane.width/2+radius,lane.x+lane.width/2-radius);
+    }
+  }
+  function displace(x,ds){
+    const old=p.s;
+    p.x+=x;p.s=clamp(p.s+ds,0,GOAL);
+    constrain(p,old);
+  }
+  function carry(a,dt){
+    const here=course.at(a.s);
+    if(!here.segment.speed||a.y>.02||a.s>=GOAL)return;
+    const old=a.s;
+    a.s=clamp(old+dt*here.segment.speed,0,GOAL);
+    a.x+=course.at(a.s).x-here.x;
+    constrain(a,old);
+  }
+  function approach(e,dx,ds,d){
+    // Shadows go around a roadblock instead of running into it indefinitely.
+    for(const b of course.blocks){
+      if((p.s-b.s)*(e.s-b.s)>0||Math.abs(e.s-b.s)>4)continue;
+      const dir=b.gate==='left'?1:b.gate==='right'?-1:e.x>b.x?1:-1;
+      const offset=(b.x+dir*(b.width/2+.52))-e.x;
+      if(dir*offset>.015)return [offset,Math.sign(ds)*Math.max(0,Math.abs(e.s-b.s)-.8)];
+    }
+    return [dx,ds];
   }
   function knockdown(foe){
     action('fall',.62);
@@ -158,7 +214,7 @@ export function game(onEvent=()=>{}){
     }
     if(!g.watching||g.spent||g.seen||falling(p))return;
     g.spent=true;g.wheel=WHEEL;
-    g.stars=[0,1,2].map(j=>({j,x:p.x,s:p.s,y:p.y+1,a:j*2*Math.PI/3,life:WHEEL,target:null}));
+    g.stars=[0,1,2].map(j=>({j,x:p.x,s:p.s,y:floor(p.s)+p.y+1,a:j*2*Math.PI/3,life:WHEEL,target:null}));
     emit('wheel');
   }
   function blades(dt){
@@ -169,17 +225,17 @@ export function game(onEvent=()=>{}){
       if(b.target){
         if(b.target.hp<=0)b.target=nearest().find(e=>dist(b,e)<14);
         if(!b.target){b.life=0;continue}
-        const e=b.target,d=Math.hypot(b.x-e.x,b.s-e.s,b.y-e.y-1);
+        const e=b.target,targetY=floor(e.s)+e.y+1,d=Math.hypot(b.x-e.x,b.s-e.s,b.y-targetY);
         const u=Math.min(1,dt*30/(d||1));
-        b.x+=(e.x-b.x)*u;b.s+=(e.s-b.s)*u;b.y+=(e.y+1-b.y)*u;
+        b.x+=(e.x-b.x)*u;b.s+=(e.s-b.s)*u;b.y+=(targetY-b.y)*u;
         if(d<.58){b.life=0;damage(e,2,'star',4)}
       }else{
         const t=WHEEL-g.wheel;
         const r=Math.min(1,t*7)*Math.min(1,g.wheel*6)*(2.05+.48*Math.sin(t*6));
         b.a+=dt*6.2;
         b.x=p.x+Math.cos(b.a)*r;b.s=p.s+Math.sin(b.a)*r;
-        b.y=p.y+.99+Math.sin(2*b.a+t)*.27;
-        for(const e of g.enemies)if(e.hp>0 && e.starCD<=0 && dist(e,b)<1.12 && Math.abs(e.y+1-b.y)<1.6){
+        b.y=floor(p.s)+p.y+.99+Math.sin(2*b.a+t)*.27;
+        for(const e of g.enemies)if(e.hp>0 && e.starCD<=0 && dist(e,b)<1.12 && Math.abs(floor(e.s)+e.y+1-b.y)<1.6){
           e.starCD=.32;damage(e,1,'star',1.8);
         }
       }
@@ -251,9 +307,10 @@ export function game(onEvent=()=>{}){
     if(p.act==='dash'){vx=p.dx;vs=p.ds}
     if(p.act==='run')p.face=Math.atan2(-vx,vs);
     if(p.act==='idle')p.face*=Math.exp(-10*dt);
+    const boost=course.at(p.s).segment.kind==='boost' && vs>0 && p.y<=0;
     const speed=p.act==='hurt'?0:p.act==='dash'?24:p.act==='run'?6.7:4.8;
     p.speed=mag*speed/6.7;
-    displace(vx*speed*dt,vs*speed*dt);
+    displace(vx*speed*dt,vs*speed*dt*(boost&&p.act!=='dash'?1.62:1));
     p.y=Math.max(0,p.y+dt*p.vy);p.vy=p.y>0?p.vy-18*dt:0;
     if(g.comboTime>0&&(g.comboTime-=dt)<=0){g.streak=g.style=0;lastSkill=''}
     if(g.motion-lastHitAt>1.1)g.style=Math.max(0,g.style-dt*1.25);
@@ -269,6 +326,7 @@ export function game(onEvent=()=>{}){
     let engaged=g.enemies.filter(e=>e.wind>0).length;
     for(const e of g.enemies){
       if(e.hp<=0)continue;
+      const old=e.s;
       e.y=Math.max(0,e.y+e.vy*dt);e.vy=e.y>0?e.vy-17.5*dt:0;
       e.recover-=dt;e.stun-=dt;e.speed=0;
       if(e.stun>0||e.y>0)continue;
@@ -297,13 +355,19 @@ export function game(onEvent=()=>{}){
         else if(d<14&&d>1.15){
           e.speed=1;
           const step=Math.min(d-1,(2.45+e.id%3*.32+p.s/175)*dt);
-          e.s+=ds/d*step;e.x+=dx/d*step;
+          const [across,along]=approach(e,dx,ds,d);
+          const mag=Math.hypot(across,along)||1;
+          e.s+=along/mag*step;e.x+=across/mag*step;
         }
       }
+      constrain(e,old);
       for(const other of g.enemies){
         if(e.id>=other.id||other.hp<=0)continue;
         const gap=dist(e,other);
-        if(gap<1){const push=(e.x>other.x?1:-1)*(1-gap)*dt*5;e.x+=push;other.x-=push}
+        if(gap<1){
+          const push=(e.x>other.x?1:-1)*(1-gap)*dt*5;e.x+=push;other.x-=push;
+          constrain(e,e.s);constrain(other,other.s);
+        }
       }
     }
   }
@@ -319,7 +383,7 @@ export function game(onEvent=()=>{}){
         e.y=Math.max(0,e.y+dt*e.vy);e.vy-=29*dt;
       }
       if(!g.watching||e.dying){
-        e.x+=e.vx*dt;e.s+=e.vs*dt;e.vx*=Math.exp(-10*dt);e.vs*=Math.exp(-10*dt);
+        const old=e.s;e.x+=e.vx*dt;e.s+=e.vs*dt;constrain(e,old);e.vx*=Math.exp(-10*dt);e.vs*=Math.exp(-10*dt);
       }
     }
   }
@@ -338,7 +402,11 @@ export function game(onEvent=()=>{}){
     if(g.result||g.hitstop>0)return;
     if(i.wheel&&!wheelHeld)wheelCommand();
     wheelHeld=!!i.wheel;
+    g.beltTime+=dt;g.blocked=null;
+    carry(p,dt);
+    for(const e of g.enemies)if(e.hp>0)carry(e,dt);
     blades(dt);
+    if(p.s>=GOAL && g.kills>=QUOTA){end('win');return}
     if(g.watching){
       if(falling(p)){p.inv=tick(p.inv,dt);tumble(dt)}
       return;

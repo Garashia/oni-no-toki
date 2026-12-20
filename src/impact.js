@@ -116,7 +116,8 @@ export function effects(scene,software=false,hero){
   }
 
   function event(name,data,g){
-    const p=g.p;
+    const p={...g.p,y:g.p.y+g.course.at(g.p.s).y};
+    if(data?.s!=null)data={...data,y:data.y+g.course.at(data.s).y};
     if(name==='swing'){
       const lift=data.skill==='launch', fin=!lift&&data.combo===2;
       add('cut',p,lift?.32:fin?.34:.255,1.13,{lift,fin,sign:data.combo===1?-1:1,
@@ -139,11 +140,12 @@ export function effects(scene,software=false,hero){
         {claw:true,tooth:i,slam,lift:slam,sign:data.strike===1?-1:1,r:1.64-.085*i,col:purple,yaw:data.face+PI});
       if(slam){
         const d={x:data.x+sin(data.face)*1.43,y:0,s:data.s-cos(data.face)*1.43};
+        d.y=g.course.at(d.s).y;
         add('wave',d,.39,.055,{r:1.52,col:purple});
         spray(d,22,'dust');
       }
     }else if(name==='ground'){
-      const d={x:p.x,y:0,s:p.s};
+      const d={x:p.x,y:g.course.at(p.s).y,s:p.s};
       add('wave',d,.44,.053,{r:1.85,col:0xe2c3a6});
       spray(d,29,'dust');
     }else if(name==='evade'||name==='perfect'){
@@ -325,7 +327,7 @@ export function effects(scene,software=false,hero){
       const e=fx[i];e.t+=dt;
       if(e.t>=e.life){fx.splice(i,1);continue;}
       if(e.kind==='dash'&&g&&g.p.act==='dash'){
-        e.dx=g.p.x-e.x;e.dy=g.p.y-e.y;e.dz=-g.p.s-e.z;
+        e.dx=g.p.x-e.x;e.dy=g.p.y+g.course.at(g.p.s).y-e.y;e.dz=-g.p.s-e.z;
         if(e.t>=e.next){snapshot();e.next+=.06;}
       }
     }
@@ -336,7 +338,8 @@ export function effects(scene,software=false,hero){
       const k=Math.exp(-(q.dark?2.3:4.3)*dt);
       q.x+=q.vx*dt;q.y+=q.vy*dt;q.z+=q.vz*dt;
       q.vx*=k;q.vz*=k;q.vy=q.vy*k-dt*(q.dark?7:10);
-      if(q.y<.023){q.y=.023;q.vy*=-.32;}
+      const surface=g.course.at(-q.z).y+.03;
+      if(q.y<surface){q.y=surface;q.vy*=-.32;}
       chips[live++]=q;
     }
     chips.length=live;

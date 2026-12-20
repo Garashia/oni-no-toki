@@ -1,4 +1,7 @@
-import {game,syllables,grade,GOAL,QUOTA,WHEEL} from './rules.js';
+import {game,syllables,grade,WHEEL} from './rules.js';
+import {stages,validateStage} from './courses.js';
+import {createSelect} from './select.js';
+import {createEditor} from './editor.js';
 import {createSound} from './audio.js';
 
 const $=q=>document.querySelector(q),all=q=>[...document.querySelectorAll(q)];
@@ -7,7 +10,7 @@ const score=n=>String(n).padStart(6,'0');
 const read=(k,d)=>{try{return localStorage.getItem('oni1-'+k)||d}catch{return d}};
 const store=(k,v)=>{try{localStorage.setItem('oni1-'+k,v)}catch{/* private browsing */}};
 let best=Number(read('best',0)), muted=read('silent','0')==='1';
-let g,stage,view,mode='home',sheet='',last=0,drag=0,busy=false,tipUntil=0;
+let current=stages[0],g,stage,view,mode='home',sheet='',last=0,drag=0,busy=false,tipUntil=0;
 let keys=new Set(),queue=new Set(),stick={x:0,z:0},touch=new Map();
 const line=syllables.map(letter=>{
   const el=document.createElement('span');el.textContent=letter;$('#line').append(el);return el;
@@ -18,6 +21,33 @@ for(let i=0;i<45;i++){
   $('#motes').append(m);
 }
 $('#best').textContent=score(best);
+if(!read('score-1',null))store('score-1',best);
+const record=id=>({score:Number(read('score-'+id,0)),clear:read('clear-'+id,'0')==='1'});
+const cleared=()=>stages.filter(s=>record(s.id).clear).length;
+function showClears(){
+  $('#clearCount').textContent=cleared()+' / '+stages.length;
+}
+showClears();
+const selector=createSelect({onPlay:start,onEdit:edit,onClose:home,record});
+const editor=createEditor({onPlay:(s,from)=>start(validateStage(s),from),onClose:()=>{
+  home();$('#editStage').focus({preventScroll:true});
+}});
+function choose(id){
+  if(busy)return;
+  home();mode='select';selector.open(id);
+}
+function edit(template){
+  if(busy)return;
+  home();mode='editor';editor.open(template);
+}
+$('#chooseStage').onclick=()=>{sound.unlock();sound.play('select');choose(current.id)};
+$('#editStage').onclick=()=>{sound.unlock();sound.play('select');edit()};
+all('.routeMenu').forEach(b=>b.onclick=()=>{
+  if(current.id)choose(current.id);
+  else{home();mode='editor';editor.resume()}
+});
+$('#nextStage').onclick=()=>start(stages[current.id]);
+
 function soundIcon(){
   const button=$('#sound');sound.setMuted(muted);
   button.querySelector('use').setAttribute('href',muted?'#mute':'#volume');
@@ -46,7 +76,7 @@ function dialog(id,title,label){
   if(!panel.open)panel.showModal();
   panel.scrollTop=0;
   if(id==='pauseMenu')$('#resume').focus({preventScroll:true});
-  if(id==='summary')$('#summary .retry').focus({preventScroll:true});
+  if(id==='summary')($('#nextStage').hidden?$('#summary .retry'):$('#nextStage')).focus({preventScroll:true});
 }
 function dismiss(){
   if(sheet==='manual'&&mode==='pause')return pause();
@@ -122,10 +152,20 @@ function event(name,data,state){
   if(name==='empty')note('射程内に影がいない',.6);
   if(name==='perfect')note('見切り成功',1.05);
   if(name==='burst')note('一閃',.65);
-  if(name==='kill' && state.kills===QUOTA)note('討伐完了　鳥居へ走れ',1.6);
+  if(name==='kill' && !state.practice && state.kills===state.course.quota)note('討伐完了　鳥居へ走れ',1.6);
   if(name==='stop' && !state.seen)tipUntil=0;
 }
-async function start(){
+const label=s=>(s.id?String(s.id).padStart(2,'0'):'TEST')+'　'+s.name;
+function setupCourse(course){
+  $('#levelName').textContent=label(course);
+  $('#courseBadge').style.setProperty('--accent',course.accent);
+  const path='M4 26 '+course.segments.map(s=>'L'+(4+172*s.end/course.goal)+' '+(26-s.y1*.93)).join(' ');
+  $('#profileLine').setAttribute('d',path);
+  $('#profileArea').setAttribute('d',path+' L176 30H4Z');
+  $('#pauseMenu .lead').textContent=label(course)+(g.practice?'　区間 '+(g.practice+1)+' から試走。討伐数は自由。':'　影を'+course.quota+'体倒して鳥居へ。');
+  all('.routeMenu').forEach(b=>b.textContent=course.id?'ステージ選択':'編集に戻る');
+}
+async function start(raw=stages[0],from=0){
   if(busy)return;
   // Leave the outro before closing the dialog. A frame can land while the
   // module import is pending, including on immediate retries.
@@ -134,16 +174,16 @@ async function start(){
   $('#loading').hidden=false;
   try{
     await engine();stage=view.prepare();
-    g=game(event);mode='run';sound.setMode('run');
+    current=raw;g=game(event,current,from);setupCourse(g.course);mode='run';sound.setMode('run');
     document.body.dataset.view='game';$('#hud').hidden=$('#stop').hidden=false;
-    note('影を12体斬り、鳥居へ走れ',3.1);
+    note(g.practice?'区間 '+(g.practice+1)+' から試走　鳥居へ走れ':'影を'+g.course.quota+'体斬り、鳥居へ走れ',g.practice?1.5:3.1);
     hud();stage.draw(g,0);last=performance.now();sound.play('start');
     if(document.hidden)pause();
   }catch(e){console.error(e);home();explain('起動エラー',unsupported)}
   finally{busy=false;$('#loading').hidden=true}
 }
-$('#start').onclick=start;
-all('.retry').forEach(b=>b.onclick=start);
+$('#start').onclick=()=>start();
+all('.retry').forEach(b=>b.onclick=()=>start(current,g.practice));
 function home(){
   clear();$('#curtains').classList.remove('end');mode='home';sheet='';panel.close();sound.setMode('menu');
   document.body.dataset.view='home';$('#hud').hidden=$('#stop').hidden=true;
@@ -162,25 +202,53 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden && mode==='
 function finish(){
   mode='end';clear();$('#hud').hidden=$('#stop').hidden=true;$('#curtains').classList.add('end');sound.setMode('end');
   const win=g.result==='win';
-  if(g.score>best){best=g.score;store('best',best);$('#best').textContent=score(best)}
-  $('#why').textContent=win?'鳥居をくぐり、鬼の視界から逃れた。':g.result==='timeout'?'夜が明け、封鎖区域に取り残された。':g.lastDamage==='watch'?'鬼に見つかった。赤の間は手裏剣だけが使える。':'影の連撃に倒れた。足元の輪が重なる直前に疾走でかわせ。';
+  if(current.id){
+    if(win)store('clear-'+current.id,1);
+    if(g.score>record(current.id).score)store('score-'+current.id,g.score);
+    showClears();
+  }
+  const next=win&&current.id>0&&current.id<stages.length;
+  $('#nextStage').hidden=!next;
+  if(next)$('#nextStage').textContent='次のステージへ　'+label(stages[current.id]);
+  $('#summary .retry').className=(next?'plain':'primary')+' retry';
+  if(current.id&&g.score>best){best=g.score;store('best',best);$('#best').textContent=score(best)}
+  const success=!current.id?'テストプレイ成功。編集に戻ってコースを調整できます。':
+    cleared()===stages.length?'全九面、生還。鬼の視界から逃れた。':label(current)+'　鳥居をくぐり、鬼の視界から逃れた。';
+  $('#why').textContent=win?success:g.result==='timeout'?'夜が明け、封鎖区域に取り残された。':g.lastDamage==='watch'?'鬼に見つかった。赤の間は手裏剣だけが使える。':'影の連撃に倒れた。足元の輪が重なる直前に疾走でかわせ。';
   $('#totals').replaceChildren();
-  for(const [label,value] of [['走行距離',Math.floor(g.p.s)+' m'],['討伐数',g.kills],['最大連撃',g.best+' HIT'],['手裏剣で討伐',g.starKills],['見切り成功',g.perfects],['寸前回避',g.evades],['得点',score(g.score)]]){
+  const distance=Math.max(0,g.p.s-g.course.segments[g.practice].start);
+  for(const [label,value] of [['走行距離',Math.floor(distance)+' m'],['討伐数',g.kills],['最大連撃',g.best+' HIT'],['手裏剣で討伐',g.starKills],['見切り成功',g.perfects],['寸前回避',g.evades],['得点',score(g.score)]]){
     const row=document.createElement('div'),n=document.createElement('b');n.textContent=value;
     row.append(label,n);$('#totals').append(row);
   }
 
 }
+function guidance(p,road){
+  if(tipUntil>g.time)return;
+  const c=g.course;
+  if(g.watching){
+    if(road.speed)note(road.speed<0?'逆走中も操作を止めろ':'運ばれても静止で安全',.48);
+    return;
+  }
+  if(!g.practice&&p.s>=c.goal-1&&g.kills<c.quota)return note('あと '+(c.quota-g.kills)+' 体倒せ',.4);
+  const b=g.blocked||c.blocks.find(b=>b.s>p.s&&b.s-p.s<8&&Math.abs(b.x-p.x)<b.width/2+.32);
+  if(b)return note(b.gate==='center'?'左右に避けろ':b.gate==='left'?'右に避けろ →':'← 左に避けろ',.25);
+  if(road.speed<0||c.at(p.s+6).segment.speed<0)note('逆走　疾走で突破',.34);
+  else if(road.kind==='boost'&&p.s-road.start<4)note('加速帯',.5);
+}
 function hud(){
-  const p=g.p;
+  const p=g.p,{goal,quota}=g.course,here=g.course.at(p.s);
+  $('#height').textContent=here.y.toFixed(1)+' m';
+  $('#here').setAttribute('cx',4+172*p.s/goal);
+  $('#here').setAttribute('cy',26-here.y*.93);
   $('#points').textContent=score(g.score);
   all('#life i').forEach((el,j)=>el.classList.toggle('lost',j>=p.hp));
   const seconds=Math.ceil(g.remaining);
   $('#clock').textContent='0'+Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
   $('#clock').style.color=seconds<15?'#ff505c':'';
-  $('#metres').textContent='残り '+Math.ceil(GOAL-p.s)+' m';
-  $('#kills').textContent='影 '+g.kills+' / '+QUOTA;
-  $('#kills').style.color=g.kills>=QUOTA?'#8fffee':'';
+  $('#metres').textContent='残り '+Math.ceil(goal-p.s)+' m';
+  $('#kills').textContent=g.practice?'区間試走':'影 '+g.kills+' / '+quota;
+  $('#kills').style.color=g.practice||g.kills>=quota?'#8fffee':'';
   const warn=g.warning>0,red=g.watching;
   $('#order').textContent=red?'止まれ':warn?'停止準備':'進め';
   $('#chant').className=red?'watch':warn?'warn':'';
@@ -198,8 +266,7 @@ function hud(){
     wheel.querySelector('i').style.transform='scaleX('+(cast?g.wheel/WHEEL:1)+')';
   }
   $('#ambush').hidden=red||!g.enemies.some(e=>e.hp>0&&e.wind>0&&!e.spent&&e.s<p.s-.4);
-  const behind=p.s>GOAL-1 && g.kills<QUOTA;
-  if(behind&&tipUntil<=g.time&&!red)note('あと '+(QUOTA-g.kills)+' 体倒せ',.4);
+  guidance(p,here.segment);
   $('#notice').style.opacity=tipUntil>g.time?1:0;
   $('#rank').hidden=g.streak===0;
   $('#rank b').textContent=grade(g.style);$('#rank span').textContent=g.streak;
@@ -209,12 +276,17 @@ const binds={KeyL:'wheel',KeyJ:'slash',KeyK:'launch',Space:'dash',ShiftLeft:'das
 const moves=['KeyW','ArrowUp','KeyS','ArrowDown','KeyA','ArrowLeft','KeyD','ArrowRight'];
 function mark(code){keys.add(code);if(binds[code])queue.add(binds[code])}
 window.addEventListener('keydown',e=>{
+  if(e.defaultPrevented||e.isComposing)return;
+  if(mode==='editor'||mode==='select'){
+    if(e.key==='Escape'){e.preventDefault();(mode==='editor'?editor:selector).close()}
+    return;
+  }
   if(sheet==='pauseMenu' && e.code==='KeyP'&&!e.repeat){e.preventDefault();resume();return}
   if(panel.open||busy)return;
   if(mode==='home'){
     const list=all('#choices button'),at=list.indexOf(document.activeElement);
     if(['ArrowUp','ArrowDown'].includes(e.code)){
-      e.preventDefault();list[at<0?0:(at+(e.code==='ArrowUp'?2:1))%3].focus();
+      e.preventDefault();list[at<0?0:(at+(e.code==='ArrowUp'?list.length-1:1))%list.length].focus();
     }else if(e.code==='Enter' && !e.repeat && !document.activeElement.matches('button')){e.preventDefault();start()}
     return;
   }
@@ -260,7 +332,7 @@ function frame(now){
     const i=input(),n=Math.max(1,Math.ceil(dt*90));
     for(let j=0;j<n;j++)g.step(dt/n,i);
     const p=g.p;
-    sound.update(dt,{watching:g.watching,warning:g.warning,speed:g.watching?0:p.speed,progress:p.s,wheel:g.wheel,hitstop:g.hitstop,danger:g.danger});
+    sound.update(dt,{watching:g.watching,warning:g.warning,speed:g.watching?0:p.speed,progress:p.s,goal:g.course.goal,belt:g.course.at(p.s).segment.speed,wheel:g.wheel,hitstop:g.hitstop,danger:g.danger});
     stage.draw(g,dt);hud();
     if(g.result)finish();
   }else if(mode==='end'&&!sheet){
@@ -274,3 +346,13 @@ function frame(now){
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
+
+function openLink(){
+  if(panel.open||busy||!['home','select'].includes(mode))return;
+  const route=location.hash;
+  if(mode==='select'&&(!route||route==='#editor'))selector.close();
+  if(route==='#editor')edit();
+  else if(route==='#stages'||/^#stage-[1-9]$/.test(route))choose(Number(route.slice(7))||1);
+}
+window.addEventListener('hashchange',openLink);
+openLink();

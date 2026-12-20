@@ -15,7 +15,7 @@ export function createSound() {
   let ctx, output, rain, rhythm, fx, bells, blades, noise
   let edges, ready, lastCut = -1
   let muted = false, mode = 'menu', watching = false
-  let tick = 0, foot = 0, nextTick = 0, nextFoot = 0, nextHeart = 0, nextDrip = 0
+  let tick = 0, foot = 0, nextTick = 0, nextFoot = 0, nextHeart = 0, nextDrip = 0, nextRoller = 0
   let watchedAt = 0, warning = 0
   let nextSpin = 0, nextThreat = 0, spin = 0, threat = 0
   let held = false, hushUntil = 0
@@ -312,7 +312,14 @@ export function createSound() {
     if (muted || ctx.state !== 'running') return
     const t = ctx.currentTime
     hold(!watching && (state.hitstop > 0 || t < hushUntil))
-    const speed = unit(state.speed), progress = unit(state.progress / 160)
+    const speed = unit(state.speed), progress = unit(state.progress / (state.goal || 160))
+    // The step rollers keep turning while the watcher silences the drums.
+    if (state.belt && !held && t >= nextRoller) {
+      const dir = Math.sign(state.belt)
+      noiseSweep(t, 680, 230, .085, .04, 1.7, fx, -.23 * dir, .009)
+      tone(t + .014, 186, 131, .11, .032, 'sine', fx, .16 * dir, .01)
+      nextRoller = t + .56 / Math.abs(state.belt)
+    }
     if (t >= nextDrip) {
       const f = 550 + Math.random() * 650
       tone(t, f, f * 1.7, .09, .022, 'sine', fx, Math.random() * 1.8 - .9)

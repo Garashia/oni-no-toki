@@ -1,9 +1,8 @@
 // Software scenery. The background is raycast at a reduced resolution. The
 // skyline, signs, weather and foreground silhouettes use full canvas resolution.
 import {Matrix4} from 'three'
-import {storefronts,streetArt} from './street.js'
+import {district,storefronts,streetArt,shrineScale} from './street.js'
 
-const tints=['#ff3b51','#32edff','#ff2740','#ff872e','#5dafff','#f52b62','#f73132','#1cc9ff']
 const cameraMatrix=new Matrix4()
 const mod=(a,b)=>a-b*Math.floor(a/b)
 let cache
@@ -25,12 +24,13 @@ function glow(c,x,y,r,col,power){
   c.globalAlpha=alpha
 }
 
-function assets(){
+function assets(palette){
+  const tints=palette.tints
   let seed=749
   const rand=()=>((seed=(Math.imul(1664525,seed)+1013904223)>>>0)/4294967296)
-  const maps=storefronts(rand)
+  const maps=storefronts(rand,palette,false)
   const walls=maps.fronts.image, signs=maps.signs.image
-  const road=canvas(512,2048), c=road.getContext('2d')
+  const road=canvas(512,2048), c=road.getContext('2d',{willReadFrequently:true})
   c.fillStyle='#0e152a';c.fillRect(0,0,512,2048)
   // Bake a 64-metre strip of wet asphalt. Each ribbon of reflected light is
   // broken up horizontally by the texture of the road.
@@ -52,7 +52,7 @@ function assets(){
       glow(c,256+s*151,y+89,128,'#7fdbff',.38)
     }
   }
-  for(let y=0;y<2400;y+=276)glow(c,256,y,170,'#ff2651',.092)
+  for(let y=0;y<2400;y+=276)glow(c,256,y,170,palette.index?palette.moon:'#ff2651',.092)
   c.globalCompositeOperation='source-over'
   c.fillStyle='#c9cbd073'
   for(let k=0;k<2;k++){
@@ -105,19 +105,40 @@ function assets(){
     }
   }
   const moon=canvas(512,512), m=moon.getContext('2d')
-  glow(m,256,256,256,'#ff2038',.83)
+  glow(m,256,256,256,palette.index?palette.moon:'#ff2038',.83)
   const disk=m.createRadialGradient(259,206,0,256,256,121)
-  disk.addColorStop(0,'#aa1321');disk.addColorStop(1,'#ff4238')
+  disk.addColorStop(0,palette.index?palette.horizon:'#aa1321');disk.addColorStop(1,palette.moon)
   m.fillStyle=disk;m.beginPath();m.arc(256,256,117,0,Math.PI*2);m.fill();m.clip()
   for(let i=0;i<2600;i++){
     m.fillStyle=i%3?'#240c2511':'#ffe48214'
     m.fillRect(126+rand()*254,126+rand()*254,rand()*14,rand()*7)
   }
+  if(palette.weather==='eclipse'){
+    m.fillStyle='#0b0a11';m.beginPath();m.arc(256,256,109,0,Math.PI*2);m.fill()
+  }
+  // Silhouettes extend below the horizon even on the highest skybridges.
+  const skyline=canvas(1024,256), far=skyline.getContext('2d')
+  for(let layer=0;layer<2;layer++){
+    for(let x=-12;x<1024;){
+      const span=7+Math.floor(rand()*18), top=13+layer*22+Math.floor(rand()*35)
+      far.fillStyle=layer?'#0e152a':'#1a2239'
+      far.fillRect(x,top,span,256-top)
+      if(rand()<.26){
+        far.fillRect(x+4,top-9,1,10)
+        far.fillStyle=palette.ember;far.fillRect(x+4,top-10,1,1)
+      }
+      far.fillStyle=rand()<.45?palette.ember+'79':'#5686b682'
+      for(let y=top+3;y<158;y+=5)for(let n=2;n<span-2;n+=4){
+        if(rand()<.29)far.fillRect(x+n,y,2,2)
+      }
+      x+=span
+    }
+  }
   const fog=new Uint32Array(65)
   for(let i=0;i<65;i++)fog[i]=Math.round(255*Math.exp(-i*i*.00088))<<24
   const shops=new Uint32Array(walls.getContext('2d').getImageData(0,0,3072,768).data.buffer)
   const raster=canvas(1,1)
-  return {moon,signs,wet,shops,fog,raster,props:streetArt().image,ctx:raster.getContext('2d'),frame:null,last:[]}
+  return {palette,moon,skyline,signs,wet,shops,fog,raster,props:streetArt().image,ctx:raster.getContext('2d'),frame:null,last:[]}
 }
 
 function projectStreet(ctx,cam,art){
@@ -135,7 +156,7 @@ function projectStreet(ctx,cam,art){
       art.frame=art.ctx.createImageData(w,h)
     }
     const pix=new Uint32Array(art.frame.data.buffer)
-    // Camera roll is zero. Each scanline shares its ground intersection depth.
+    // Each scanline shares its ground intersection depth (small camera kick ignored).
     const xStep=e[0]*2/(w*p[0]), zStep=e[2]*2/(w*p[0])
     let index=0
     for(let y=0;y<h;y++){
@@ -147,7 +168,7 @@ function projectStreet(ctx,cam,art){
         const wx=X+floor*rx
         if(wx<-7.82 || wx>7.82){
           const side=wx<0?-1:1, t=(side*7.82-X)/rx
-          const tx=(((Z+t*rz)*side-(side>0?4:0)+256)*48|0)%3072
+          const tx=(((Z+t*rz)*side-(side>0?4:0)+1024)*48|0)%3072
           const yWall=Y+t*ry, ht=14.7+((tx/384|0)%4)
           if(yWall>=ht){pix[index]=0;continue}
           const ty=767-(yWall*768/ht|0)
@@ -165,29 +186,59 @@ function projectStreet(ctx,cam,art){
   ctx.drawImage(raster,0,0,width,height)
 }
 
-export function drawStreet(ctx,cam,time,progress,alertLevel=0,light){
-  const art=cache??=assets()
+export function drawStreet(ctx,cam,time,progress,alertLevel=0,light,course){
+  const palette=district(course), {tints,weather}=palette
+  // Keep only the currently played district's large pixel atlases.
+  if(cache?.palette!==palette)cache=assets(palette)
+  const art=cache
+  const goal=course?.goal??160, finish=course?.at(goal)||{x:0,y:0}
+  const heightAt=z=>course?.at(Math.max(0,Math.min(goal,-z))).y||0
+  const gateScale=shrineScale(finish)
+  let onGate=false
   const w=ctx.canvas.width,h=ctx.canvas.height, focal=h*.5*cam.projectionMatrix.elements[5]
   const m=cameraMatrix.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse).elements
   function at(x,y,z){
+    if(onGate){x=x*gateScale+finish.x;y+=finish.y}
     const depth=Math.max(.6,m[3]*x+m[7]*y+m[11]*z+m[15])
     return [(.5+.5*(m[0]*x+m[4]*y+m[8]*z+m[12])/depth)*w,
       (.5-.5*(m[1]*x+m[5]*y+m[9]*z+m[13])/depth)*h,focal/depth]
   }
   const [sx,sy,r]=at(cam.position.x,cam.position.y+15.5,cam.position.z-100)
   const sky=ctx.createLinearGradient(0,0,0,h*.38)
-  sky.addColorStop(0,'#150e27');sky.addColorStop(.6,'#442439');sky.addColorStop(1,'#1f2845')
+  sky.addColorStop(0,palette.night);sky.addColorStop(.6,palette.horizon);sky.addColorStop(1,palette.index?palette.mist:'#1f2845')
   ctx.fillStyle=sky;ctx.fillRect(0,0,w,h)
   ctx.drawImage(art.moon,sx-17.3*r,sy-17.3*r,34.6*r,34.6*r)
-  ctx.fillStyle='#14162d'
-  for(let i=-8;i<9;i++){
-    const t=(5+2*Math.sin(i*9.3))*r
-    ctx.fillRect(sx+i*1.74*r,sy+15.3*r-t,1.84*r,t)
+  const base=sy+7*r
+  ctx.globalAlpha=.52
+  ctx.drawImage(art.skyline,sx-64*r,base,128*r,32*r)
+  ctx.fillStyle='#0e152a'
+  ctx.fillRect(sx-64*r,base+32*r,128*r,Math.max(0,h-base-32*r))
+  ctx.globalAlpha=1
+  if(cam.position.y>8){
+    // Rooftop skyline behind the heights. Anchor every tower in world space.
+    for(let i=Math.floor((cam.position.z-55)/8);i<Math.ceil(cam.position.z/8);i++){
+      for(const side of [-1,1]){
+        const z=i*8, d=cam.position.z-z
+        if(d<2 || d>55)continue
+        const top=20+mod(i*7+3*side,14)
+        const [x,y,k]=at((17+mod(i*5,4))*side,top,z)
+        if(x<-4*k||x>w+4*k)continue
+        ctx.globalAlpha=Math.exp(-.00078*d*d)
+        ctx.fillStyle='#101627';ctx.fillRect(x-3.2*k,y,6.4*k,top*k)
+        ctx.fillStyle=palette.ember
+        ctx.fillRect(x-3.2*k,y,6.4*k,.12*k)
+        for(let j=1;j<top;j+=1.8){
+          ctx.fillStyle=mod(i+Math.floor(j),4)?'#344060':tints[mod(i+side+Math.floor(j),8)]
+          ctx.fillRect(x-2.8*k,y+j*k,5.6*k,.31*k)
+        }
+      }
+    }
+    ctx.globalAlpha=1
   }
   projectStreet(ctx,cam,art)
   // A few small moving highlights at the nearest raindrop positions.
   ctx.strokeStyle='#c3e9ff40';ctx.lineWidth=.71
-  for(let i=0;i<64;i++){
+  if(weather==='rain'||weather==='mist')for(let i=0;i<64;i++){
     const u=mod(i*.920175+Math.sin(i*.7)*.41,1)
     const life=mod(time*(.53+u*.65)+i*.385,1)
     const x=u*10.24-5.12, z=mod(i*.75343*12+progress,12)-progress-10
@@ -201,7 +252,7 @@ export function drawStreet(ctx,cam,time,progress,alertLevel=0,light){
     const [x,y,r]=at(light.x,0,-light.s)
     ctx.save();ctx.translate(x,y);ctx.scale(1,.57)
     ctx.globalCompositeOperation='lighter'
-    glow(ctx,0,0,r*2.87,'#ffda9e',light.power*.78)
+    glow(ctx,0,0,r*2.87,'#ffda9e',light.power*.78/(1+.21*heightAt(-light.s)**2))
     ctx.restore()
   }
   function decal(n,x,y,z,width,height){
@@ -227,7 +278,7 @@ export function drawStreet(ctx,cam,time,progress,alertLevel=0,light){
     if(z0-z>3)for(const s of [-1,1]){
       const nearest=at(s*6.06,7.28,z)
       for(const lift of [7.28,7.56,8.36])wire(at(s*6.06,lift,z),at(s*6.06,lift,z-8),nearest[2]*.62)
-      if(i%4===0){
+      if(i%4===0 && z>-goal+1 && heightAt(z)<.5){
         wire(nearest,at(-s*6.06,7.3,z),nearest[2]*2.31)
         wire(at(s*6.1,7.61,z),at(-s*6.13,7.46,z),nearest[2]*1.97)
       }
@@ -240,12 +291,13 @@ export function drawStreet(ctx,cam,time,progress,alertLevel=0,light){
       posts.push({z:z-4,i,s})
     }
   }
-  for(let z=-184;z<=-160;z+=6)if(z0-z<54)posts.push({z,torii:true})
+  for(let z=-goal-24;z<=-goal;z+=6)if(z0-z<54)posts.push({z,torii:true})
   posts.sort((a,b)=>a.z-b.z)
   for(const {z,i,s,torii} of posts){
     const d=z0-z
     if(d<1.15 || d>52)continue
     ctx.globalAlpha=Math.exp(-.00119*d*d)
+    onGate=!!torii
     if(torii){
       const k=at(0,4,z)[2]
       for(const side of [-1,1]){
@@ -324,14 +376,17 @@ export function drawStreet(ctx,cam,time,progress,alertLevel=0,light){
       post(pole,b,.07,9.32,'#141b2d',.19)
       post(pole,b,.07,2.2,'#101523',.25)
       for(let j=0;j<4;j++)post(pole,b,.29+j*.41,.44+j*.41,'#e3a539',.264)
-      const lamp=at(4.58*s,5.12,b),sensor=at(pole,2.36,b)
-      line(lamp,at(pole,5.12,b),'#111527',.133*lamp[2])
-      line(at(4.03*s,5.1,b),at(5.12*s,5.1,b),'#d5faff',lamp[2]*.09)
+      const sensor=at(pole,2.36,b)
+      if(b>-goal+1 && heightAt(b)<.65){
+        const lamp=at(4.58*s,5.12,b)
+        line(lamp,at(pole,5.12,b),'#111527',.133*lamp[2])
+        line(at(4.03*s,5.1,b),at(5.12*s,5.1,b),'#d5faff',lamp[2]*.09)
+        glow(ctx,lamp[0],lamp[1],lamp[2]*1.37,palette.index?col:'#4dbbff',.57)
+      }
       ctx.fillStyle='#0c1223'
       ctx.fillRect(sensor[0]-sensor[2]*.31,sensor[1]-sensor[2]*.16,.62*sensor[2],sensor[2]*.32)
       ctx.fillStyle='#ff3041';ctx.fillRect(sensor[0]-sensor[2]*.16,sensor[1]-sensor[2]*.06,.32*sensor[2],sensor[2]*.12)
       glow(ctx,sensor[0],sensor[1],sensor[2]*(1+alertLevel),'#ff1834',.52+.44*alertLevel)
-      glow(ctx,lamp[0],lamp[1],lamp[2]*1.37,'#4dbbff',.57)
     }
   }
   ctx.globalAlpha=1
@@ -341,18 +396,20 @@ export function drawStreet(ctx,cam,time,progress,alertLevel=0,light){
     ctx.fillStyle=red;ctx.globalAlpha=alertLevel*.3;ctx.fillRect(0,0,w,h);ctx.globalAlpha=1
   }
   ctx.strokeStyle='#b4dbff52';ctx.lineWidth=Math.max(.64,h*.001);ctx.beginPath()
-  for(let i=0;i<172;i++){
+  if(weather==='rain'||weather==='mist')for(let i=0;i<172;i++){
     const x=mod(i*.618033-time*.056,1)*w
     const y=mod(i*.3717+time*(.76+(i%7)*.087)+progress*.005,1)*h
     const len=h*.008*(1+i%3)
     ctx.moveTo(x,y);ctx.lineTo(x-len*.19,y+len)
   }
   ctx.stroke()
-  ctx.fillStyle='#ff582bba'
-  for(let i=0;i<39;i++){
+  ctx.fillStyle=palette.ember+'ba'
+  const fall=weather==='snow'||weather==='petals'
+  const count=weather==='snow'?188:weather==='fire'?97:39
+  for(let i=0;i<count;i++){
     const x=mod(i*.7221+Math.sin(i+time)*.025,1)*w
-    const y=mod(i*.3417-time*.02,1)*h
+    const y=mod(i*.3417+time*(fall?.06:weather==='fire'?-.081:-.02)*(1+i%5*.11),1)*h
     const size=1+(i%3)*.58
-    ctx.fillRect(x,y,size,size*1.25)
+    ctx.fillRect(x,y,size,fall?size:size*1.25)
   }
 }

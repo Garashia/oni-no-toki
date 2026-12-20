@@ -6,6 +6,33 @@ const N = 8, W = 384, H = 768, HEIGHT = 16
 const COLORS = ['#ff3b51','#32edff','#ff2740','#ff872e','#5dafff','#f52b62','#f73132','#1cc9ff']
 const NAMES = ['朱雀堂','月光電機','赤鬼横丁','鳥ノ屋','東都薬局','夜光劇場','鬼火飯店','青葉通り']
 const SIGNS = ['御守','月光','百鬼夜行','やきとり','薬局','夜光座','中華','青葉']
+// Shared by the renderer and the low-power canvas fallback. The first
+// district keeps the existing wet shopping street and red full moon.
+const districts=[
+  ['#222948','#150e27','#442439','#ff4238','#ff582b','rain',COLORS],
+  ['#143455','#050f2b','#13668a','#64edff','#4acbff','rain',
+    ['#43f7ff','#357fff','#86ffee','#9b98ff','#008fff','#99ecff','#5cc9ff','#2d81ff']],
+  ['#513548','#291a39','#a75230','#ffbf59','#ffa045','dust',
+    ['#ffaf30','#ffa26e','#ffd688','#ff6a22','#efab68','#e25466','#ffe5ae','#f9945b']],
+  ['#332357','#0e0d39','#582b81','#d394ff','#e685ff','petals',
+    ['#bd66ff','#ff6de0','#a184fa','#e9ccff','#816fff','#ea8dff','#687fff','#e457fe']],
+  ['#103f3e','#061c30','#126253','#75ffbd','#73fa82','mist',
+    ['#61e992','#54ffbe','#e8e77d','#57d3a7','#78ffe7','#85db49','#32cb95','#dbff96']],
+  ['#395b7e','#142348','#5691b7','#dcfaff','#d9f7ff','snow',
+    ['#9ad9ff','#defcff','#92aaff','#afd8fe','#6eabff','#c1fbff','#80bbfc','#6b9be7']],
+  ['#4c2058','#200933','#842374','#ff63ce','#fc3ba7','rain',
+    ['#ff2489','#00ecff','#ff1caa','#ff74f8','#2ee5ff','#ff48bd','#c84ae1','#ff4790']],
+  ['#502436','#250f1d','#912e14','#ff660e','#ff6f12','fire',
+    ['#ff4a16','#ff751e','#ff3913','#f4aa36','#f85d2b','#ff3034','#ffb33c','#ff5322']],
+  ['#332b2b','#080910','#5b3916','#ffcb79','#ffcf75','eclipse',
+    ['#f5b646','#b88056','#ffd481','#cc9246','#dacfa7','#ffb735','#b28650','#ffdf99']]
+].map(([mist,night,horizon,moon,ember,weather,tints],index)=>
+  ({index,mist,night,horizon,moon,ember,weather,tints}))
+export const district = course => districts[course?.theme] || districts[0]
+// A custom route can end up to 3m off-axis. Narrow the gate so the outer
+// pillar still stands over pavement and the other clears the playable lane.
+export const shrineScale = finish => 1-Math.abs(finish.x)/5.55
+
 const ink = '#10162a'
 const font = '"Yu Gothic", "Hiragino Sans", "Noto Sans CJK JP", sans-serif'
 const serif = '"Yu Mincho", "Hiragino Mincho ProN", "Noto Serif CJK JP", serif'
@@ -13,7 +40,7 @@ function texture(width, height, paint, repeat = false) {
   const canvas = document.createElement('canvas')
   canvas.width = width
   canvas.height = height
-  paint(canvas.getContext('2d'), width, height)
+  paint(canvas.getContext('2d',{willReadFrequently:true}), width, height)
   const tex = new THREE.CanvasTexture(canvas)
   tex.colorSpace = THREE.SRGBColorSpace
   if (repeat) tex.wrapS = tex.wrapT = THREE.RepeatWrapping
@@ -33,11 +60,13 @@ function neon(c, color, x, y, radius, intensity = 1) {
   c.globalAlpha = 1
 }
 
-export function storefronts(rand) {
+export function storefronts(rand, palette=district(), reflections=true) {
+  const colors=palette.tints
   const fronts = texture(N*W, H, c => {
     const rect = (color,x,y,w,h) => { c.fillStyle = color; c.fillRect(x,y,w,h) }
     for (let i=0; i<N; i++) {
-      const col = COLORS[i]
+      const col = colors[i]
+      const panes=palette.index?[palette.ember,col,palette.moon,palette.horizon]:['#58b2da','#f1b188','#7ae1fd','#315d97']
       c.save()
       c.translate(i*W, 0)
       c.beginPath(); c.rect(0,0,W,H); c.clip()
@@ -54,7 +83,7 @@ export function storefronts(rand) {
           rect('#090d1a',x-5,y-6,w+10,h+14)
           rect('#374660',x-3,y-2,w+6,h+6)
           const window = c.createLinearGradient(0,y,0,y+h)
-          window.addColorStop(0,lit?['#58b2da','#f1b188','#7ae1fd','#315d97'][Math.floor(rand()*4)]:'#1d2946')
+          window.addColorStop(0,lit?panes[Math.floor(rand()*4)]:'#1d2946')
           window.addColorStop(1,lit?'#202a4a':'#0d1326')
           rect(window,x,y,w,h)
           const shade=rand()*h*.62
@@ -161,7 +190,7 @@ export function storefronts(rand) {
     for(let i=0;i<N;i++){
       c.save()
       c.translate(i*160,0)
-      const col=COLORS[i], chars=Array.from(SIGNS[i])
+      const col=colors[i], chars=Array.from(SIGNS[i])
       c.fillStyle=ink; c.fillRect(0,0,160,576)
       c.fillStyle=col; c.fillRect(3,3,154,570)
       c.fillStyle=i%3===0? '#2b091b':i%3===1?'#051d32':'#240a1b'
@@ -183,18 +212,19 @@ export function storefronts(rand) {
       c.restore()
     }
   })
+  if(!reflections)return {fronts,signs}
   // A blurred emissive copy of the storefronts is the reflection probe.
   const reflection = texture(2048,512,(c,w,h)=>{
     c.drawImage(fronts.image,0,0,w,h)
     for(let i=0;i<N;i++){
       const x=(i+.5)*w/N
       c.drawImage(signs.image,i*160,0,160,576,x-27,245,54,157)
-      neon(c,COLORS[i],x,397,160,.86)
-      neon(c,COLORS[i],x,320,114,.58)
+      neon(c,colors[i],x,397,160,.86)
+      neon(c,colors[i],x,320,114,.58)
     }
     const clone = document.createElement('canvas')
     clone.width=w; clone.height=h
-    clone.getContext('2d').drawImage(c.canvas,0,0)
+    clone.getContext('2d',{willReadFrequently:true}).drawImage(c.canvas,0,0)
     c.filter='blur(4px)'; c.drawImage(clone,0,0)
   },true)
   return {fronts,signs,reflection}
@@ -237,7 +267,8 @@ function addSky(scene,uniforms){
       }`,
     fragmentShader:`
       uniform sampler2D grain;
-      uniform float alert, clock;
+      uniform float alert, clock, districtId;
+      uniform vec3 moonColor, highSky, lowSky;
       varying vec3 vDir;
       float hash(float x){return fract(sin(x*53.27)*1933.123);}
       void main(){
@@ -248,13 +279,22 @@ function addSky(scene,uniforms){
         vec3 cloud=texture2D(grain,uv*vec2(.9,6.)+vec2(clock*.0017,0.)).rgb;
         float vapor=cloud.b*.64+cloud.g*.28+cloud.r*.08;
         vec3 color=mix(vec3(.042,.065,.148),vec3(.002,.003,.025),smoothstep(.035,.34,uv.y));
+        if(districtId>.5)color=mix(lowSky,highSky,smoothstep(-.03,.42,uv.y));
         vec3 red=vec3(1.,.028,.037);
+        vec3 light=districtId<.5?red:mix(moonColor,red,alert*.75);
         color*=.55+vapor;
-        color+=red*(.48+.22*alert)*exp(-max(0.,r-.078)*14.)*(.18+.92*vapor);
+        color+=light*(.48+.22*alert)*exp(-max(0.,r-.078)*14.)*(.18+.92*vapor);
         color+=red*.18*alert;
         vec3 rock=texture2D(grain,p*4.).rgb;
         float crater=rock.b*.6+rock.g*.31+rock.r*.09;
         vec3 disk=mix(vec3(.39,.002,.008),vec3(1.24,.052,.025),crater+smoothstep(.057,.086,r)*.42);
+        if(districtId>.5)disk=light*(.55+crater*.77+smoothstep(.054,.086,r)*.58);
+        if(districtId>7.5){
+          // Thin backlit corona and dark occulting disk above the ninth gate.
+          float rays=.61+.39*sin(atan(p.y,p.x)*64.+rock.g*5.);
+          color+=light*exp(-abs(r-.081)*35.)*(.18+rays*.46);
+          disk=mix(vec3(.004,.003,.008),light*2.1,smoothstep(.073,.079,r));
+        }
         color=mix(color,disk,1.-smoothstep(.080,.081,r));
         color*=1.-.57*smoothstep(.56,.77,vapor);
         for(int i=0;i<2;i++){
@@ -343,7 +383,7 @@ function paving(rand){
 }
 
 function addRoad(scene,uniforms){
-  const road = new THREE.Mesh(new THREE.PlaneGeometry(12,229),new THREE.ShaderMaterial({
+  const road = new THREE.Mesh(new THREE.PlaneGeometry(12,380),new THREE.ShaderMaterial({
     uniforms,
     vertexShader:`
       varying vec3 world;
@@ -354,8 +394,10 @@ function addRoad(scene,uniforms){
     fragmentShader:`
       uniform sampler2D grain, reflection, paving;
       uniform vec3 impact;
+      uniform float floorHeight;
       uniform float clock, alert;
-      uniform vec3 mist;
+      uniform vec3 mist, moonColor;
+      uniform float districtId, goal;
       varying vec3 world;
       float line(float x,float center,float width){
         float t=abs(x-center)-width;
@@ -413,14 +455,15 @@ function addRoad(scene,uniforms){
         float hot=exp(-abs(x-4.62)*1.45);
         float cone=exp(-abs(mod(p.y+.92-(p.x>0.?4.:0.),16.)-8.)*.37);
         vec3 red=vec3(1.,.012,.018);
+        vec3 light=districtId<.5?red:moonColor;
         float fresnel=.37+.63*pow(clamp(1.-abs(ray.y)/dist,0.,1.),2.);
         road+=reflected*(.17+wet*.71+grit.r*.45)*(.86-paint*.28)*(.52+fresnel);
         road*=1.-wheel*.18;
         road+=vec3(.055,.091,.155)*ripple.z*(.43+wet);
         road+=vec3(.06,.102,.146)*smoothstep(.86,.99,micro.r)*(1.-wet)*hot;
-        road+=red*center*(.073+.13*wet)*(.18+grit.r*.82)*smoothstep(2.,15.,dist);
+        road+=light*center*(.073+.13*wet)*(.18+grit.r*.82)*smoothstep(2.,15.,dist);
         road+=vec3(.072,.19,.26)*hot*cone*(.5+wet);
-        road+=red*.19*exp(-abs(p.y+160.)*.24);
+        road+=red*.19*exp(-abs(p.y+goal)*.24);
         // Mirrored lamp heads. At grazing angles their image breaks into
         // horizontal glints on rough ground and converges on smooth pools.
         float projection=1.+5.04/cameraPosition.y;
@@ -436,7 +479,7 @@ function addRoad(scene,uniforms){
         vec2 hit=p-impact.xy;
         vec2 mirror=world.xz+ray.xz*(1./cameraPosition.y)-impact.xy;
         float hotSpot=exp(-dot(hit,hit)*.35)*.27+exp(-abs(mirror.x)*2.1-abs(mirror.y)*.8)*1.6;
-        road+=impact.z*vec3(1.,.77,.42)*hotSpot*(.36+wet*.72+micro.g*.34);
+        road+=(impact.z/(1.+floorHeight*floorHeight*.21))*vec3(1.,.77,.42)*hotSpot*(.36+wet*.72+micro.g*.34);
         // Grounding shadows along the kerb, under the guard rail and lamp posts.
         road*=1.-.64*smoothstep(5.13,5.67,x);
         road*=1.-.51*smoothstep(4.43,5.61,x)*exp(-abs(mod(p.y+.92-(p.x>0.?4.:0.),16.)-8.)*1.8);
@@ -448,7 +491,7 @@ function addRoad(scene,uniforms){
   }))
   road.renderOrder=5
   road.rotation.x=-Math.PI/2
-  road.position.z=-94
+  road.position.z=-166
   scene.add(road)
 }
 
@@ -550,6 +593,7 @@ function fixtureMaterial(uniforms){
       uniform float alert,clock;
       uniform sampler2D grain, reflection;
       uniform vec3 impact,mist;
+      uniform float floorHeight;
       void main(){
         vec3 n=normalize(face);
         vec3 view=normalize(cameraPosition-wp);
@@ -584,7 +628,7 @@ function fixtureMaterial(uniforms){
             col+=vec3(.19,.091,.012)*(.54+.55*smoothstep(.18,.36,tactile));
           }
         }
-        vec3 toFlash=vec3(impact.x-wp.x,1.25-wp.y,impact.y-wp.z);
+        vec3 toFlash=vec3(impact.x-wp.x,1.25+floorHeight-wp.y,impact.y-wp.z);
         col+=vec3(1.,.78,.48)*impact.z*(.13+.6*max(0.,dot(n,normalize(toFlash))))/(1.+.14*dot(toFlash,toFlash));
         float fog=1.-exp(-distanceTo*distanceTo*.00082);
         gl_FragColor=vec4(mix(col*ao,mist,fog),1.);
@@ -593,7 +637,12 @@ function fixtureMaterial(uniforms){
   })
 }
 
-function architecture(scene, maps, rand, uniforms) {
+function architecture(scene, maps, rand, uniforms, course, palette) {
+  const colors=palette.tints, goal=uniforms.goal.value
+  const finish=course?.at(goal)||{x:0,y:0}
+  const heightAt=z=>course?.at(Math.max(0,Math.min(goal,-z))).y||0
+  const sections=Math.ceil((goal+40)/8)
+  const span=sections*8+8, midpoint=12-span*.5
   // Keep opaque fittings instanced and compile all signage onto shared quads.
   const cube=[], poles=[], arcs=[], visors=[], lamps=[], adverts=[], walls=[]
   const plates=[], clutter=[], cones=[], sheets=[], mistBanks=[]
@@ -617,17 +666,46 @@ function architecture(scene, maps, rand, uniforms) {
     const offset=side>0?4:0
     const b=(x,...args)=>box(side*x,...args)
     // Curb, pavement, slot drain, and roadside crash barriers.
-    b(7.05,.005,-89,2.84,.27,208,'#161d34')
-    b(5.68,.1,-89,.16,.15,208,'#3d4961')
-    b(5.85,.147,-89,.17,.015,208,dark)
-    for(let i=0;i<25;i++){
+    b(7.05,.005,midpoint,2.84,.27,span,'#161d34')
+    b(5.68,.1,midpoint,.16,.15,span,'#3d4961')
+    b(5.85,.147,midpoint,.17,.015,span,dark)
+    for(let i=0;i<sections;i++){
       const z=offset+8-8*i
-      const j=(side*(z-offset)/8+(side<0?0:-1)+N*4)%N
-      const col=COLORS[j]
+      const j=(side*(z-offset)/8+(side<0?0:-1)+N*8)%N
+      const col=colors[j]
       const wallX=7.73+rand()*.43
       const height=HEIGHT+(rand()-.67)*5
       const z1=side<0?z:z-8,z2=side<0?z-8:z
       const s=z-4
+      // The higher paths expose the roofs. Add stair towers, tank racks and
+      // a second, more distant skyline at varied heights around those paths.
+      if(heightAt(s)>6 || heightAt(s-12)>10 || heightAt(s+12)>10){
+        b(wallX+2.5,height,s,5.14,.16,8.05,steel)
+        b(wallX+.05,height+.31,s,.125,.64,8,bright)
+        b(wallX+.05,height+.64,s,.14,.053,8,col)
+        if(i%3===1){
+          for(const dz of [1.06,-1.06]){
+            const x=side*(wallX+2.33)
+            post(x,height+1.45,s+dz,.84,2.28,'#35445b')
+            for(const offset of [.64,1.45,2.51])post(x,height+offset,s+dz,.866,.078,bright)
+            post(x,height+2.73,s+dz,.22,.32,steel)
+          }
+        }else{
+          b(wallX+2.62,height+1.44,s,3.77,2.91,4.32,'#1c2941')
+          b(wallX+2.59,height+2.934,s,4,.113,4.43,bright)
+          b(wallX+.72,height+1.99,s,.071,.42,3.48,col)
+          post(side*(wallX+1.55),height+5.28,s,.041,4.72,steel)
+          post(side*(wallX+1.55),height+7.62,s,.079,.164,col)
+          halo(side*(wallX+1.55),height+7.62,s+.1,1,1,col,.63)
+        }
+        const farX=16+(i*3+j)%7, top=21+(i*7+3*j)%16
+        b(farX,top*.5,s,4.6,top,7.95,'#101627')
+        for(let row=16;row<top-1;row+=2.2){
+          b(farX-2.34,row,s,.114,.375,7.45,(i+row|0)%3===0?col:steel)
+          b(farX,row,s+4.02,4.07,.375,.078,(i+row|0)%4===0?col:steel)
+        }
+        b(farX,top,s,4.82,.114,8,col)
+      }
       b(wallX+2.55,height*.5,s,5,height,7.95,'#131a31')
       walls.push([side*wallX,z1,side*wallX,z2,.07,height,j/N,(j+1)/N,'#e0e5f3',1])
       b(wallX-.045,1.84,z,.31,3.65,.24,steel)
@@ -751,7 +829,7 @@ function architecture(scene, maps, rand, uniforms) {
           post(side*5.84,.831,p,.078,.104,'#ffe2b8')
         }
       }
-      if(i%6===4){
+      if(i%6===4 && s>-goal+1 && heightAt(s-.5)<.8){
         // Crosswalk controller on a short cantilever. Its three hoods stay
         // above the walking lane and leave the centre silhouette unobstructed.
         const pz=s-.5
@@ -779,29 +857,32 @@ function architecture(scene, maps, rand, uniforms) {
             cable(side*x,y+.2,p,side*x,y+.2,p-16,.98+rand()*.47)
           }
         }
-        if(i%4===0){
+        if(i%4===0 && p>-goal+5 && Math.max(heightAt(p),heightAt(p-side*4))<.5){
           for(let k=0;k<2;k++)cable(side*6.27,7.5+k*.21,p,-side*6.27,7.5+k*.21,p-side*4,1.1+rand()*.84)
         }
         panel(side*6.27,1.67,p+.158,.205,.47,4)
         b(6.24,3.68,p,.54,.78,.5,'#171d2b')
-        for(let n=0;n<3;n++){
-          const x=side*(5.28+n*.21)
-          box(x,3.04,p,.18,.16,.19,dark)
-          post(x,3.14,p,.07,.13,n===0?'#cc2340':'#26445c')
+        // The overhanging traffic arm and lamp are only present at grade.
+        if(p>-goal+1 && heightAt(p)<.65){
+          for(let n=0;n<3;n++){
+            const x=side*(5.28+n*.21)
+            box(x,3.04,p,.18,.16,.19,dark)
+            post(x,3.14,p,.07,.13,n===0?'#cc2340':'#26445c')
+          }
+          // A black surveillance dome suspended from the sensor arm.
+          b(5.57,3.28,p,1.47,.09,.112,steel)
+          b(5.11,3.33,p,.29,.26,.44,'#515a77',0,.28*side,-.29)
+          b(5.11,3.30,p+.204,.24,.175,.061,dark,0,.28*side,-.29)
+          b(5.09,3.29,p+.252,.044,.044,.044,'#ff6043')
+          halo(side*5.09,3.29,p+.29,.52,.44,'#ff2834',.84)
+          mistBanks.push([4.62*side,p+.1,1])
+          mistBanks.push([4.99*side,p+4.3,0])
+          b(6.24,3.68,p+.259,.4,.6,.022,steel)
+          b(5.45,5.13,p,1.7,.084,.119,dark)
+          b(4.62,5.12,p,1.18,.17,.42,steel)
+          b(4.62,5.04,p+.042,1.06,.085,.37,'#d3fbff')
+          halo(side*4.62,5.03,p+.32,4.3,2.76,palette.index?col:'#50bfff',.71)
         }
-        // A black surveillance dome suspended from the sensor arm.
-        b(5.57,3.28,p,1.47,.09,.112,steel)
-        b(5.11,3.33,p,.29,.26,.44,'#515a77',0,.28*side,-.29)
-        b(5.11,3.30,p+.204,.24,.175,.061,dark,0,.28*side,-.29)
-        b(5.09,3.29,p+.252,.044,.044,.044,'#ff6043')
-        halo(side*5.09,3.29,p+.29,.52,.44,'#ff2834',.84)
-        mistBanks.push([4.62*side,p+.1,1])
-        mistBanks.push([4.99*side,p+4.3,0])
-        b(6.24,3.68,p+.259,.4,.6,.022,steel)
-        b(5.45,5.13,p,1.7,.084,.119,dark)
-        b(4.62,5.12,p,1.18,.17,.42,steel)
-        b(4.62,5.04,p+.042,1.06,.085,.37,'#d3fbff')
-        halo(side*4.62,5.03,p+.32,4.3,2.76,'#50bfff',.71)
         // Red sensor lights and high-visibility road edge markers.
         b(5.96,2.35,p,.54,.39,.45,dark)
         b(5.96,2.35,p+.248,.34,.17,.045,'#ff5254')
@@ -811,8 +892,9 @@ function architecture(scene, maps, rand, uniforms) {
     }
   }
   // Shrine threshold. A line of gates beyond the finish recedes into the mist.
+  const firstGate={boxes:cube.length,poles:poles.length,halos:visors.length,plates:plates.length,wires:arcs.length}
   for(let i=0;i<5;i++){
-    const z=-160-i*6
+    const z=-goal-i*6
     for(const s of [-1,1]){
       const x=s*5.55
       post(x,3.58,z,.32,7.12,red)
@@ -850,6 +932,24 @@ function architecture(scene, maps, rand, uniforms) {
       box(k+.061,y-.335,z,.14,.235,.033,'#ffefdb',.46)
     }
   }
+
+  // Move the complete torii assembly (beams, ropes, lanterns, glows and
+  // signage) as a unit, leaving the city at its original street elevation.
+  const scale=shrineScale(finish), translate=x=>x*scale+finish.x
+  for(const [list,from] of [[cube,firstGate.boxes],[poles,firstGate.poles]]){
+    for(let i=from;i<list.length;i++){
+      list[i][0]=translate(list[i][0]);list[i][1]+=finish.y
+      list[i][3]*=scale
+      if(list===poles)list[i][5]*=scale
+    }
+  }
+  for(const [list,from] of [[visors,firstGate.halos],[plates,firstGate.plates]]){
+    for(let i=from;i<list.length;i++){
+      list[i][0]=translate(list[i][0]);list[i][2]=translate(list[i][2])
+      list[i][4]+=finish.y;list[i][5]+=finish.y
+    }
+  }
+  for(let i=firstGate.wires;i<arcs.length;i+=3){arcs[i]=translate(arcs[i]);arcs[i+1]+=finish.y}
 
   const fittings=fixtureMaterial(uniforms)
   function instances(geometry,list){
@@ -935,7 +1035,8 @@ function mist(scene,banks,uniforms){
       }`,
     fragmentShader:`
       uniform sampler2D grain;
-      uniform float clock,alert;
+      uniform float clock,alert,districtId;
+      uniform vec3 moonColor;
       varying vec3 sampleUV;
       varying vec3 world;
       void main(){
@@ -952,7 +1053,7 @@ function mist(scene,banks,uniforms){
           float haze=1.-smoothstep(.05,.91,abs(uv.y-.12)*1.1);
           amount*=w*haze*turbulence*.31;
         }
-        vec3 color=mix(vec3(.16,.41,.78),vec3(1.,.095,.16),alert);
+        vec3 color=mix(districtId<.5?vec3(.16,.41,.78):moonColor,vec3(1.,.095,.16),alert);
         gl_FragColor=vec4(color,amount);
         #include <colorspace_fragment>
       }`
@@ -960,12 +1061,17 @@ function mist(scene,banks,uniforms){
   scene.add(new THREE.Mesh(geometry,material))
 }
 
-function weather(scene,rand,uniforms){
+function weather(scene,rand,uniforms,palette){
+  const {weather}=palette
+  const rainstorm=weather==='rain'||weather==='mist'
+  const snow=weather==='snow'
+  const drift=snow||weather==='petals'
+  const count=snow?1100:weather==='fire'?560:weather==='mist'?380:224
   // Weather follows distance, but each particle is fixed in world space
   // until it wraps behind the camera.
-  for(const rain of [true,false]){
+  for(const rain of (rainstorm?[true,false]:[false])){
     const positions=[],tips=[]
-    for(let i=0;i<(rain?1300:224);i++){
+    for(let i=0;i<(rain?1300:count);i++){
       const x=rand()*19-9.5,y=rand()*12,z=rand()*36
       positions.push(x,y,z)
       if(rain){positions.push(x,y,z);tips.push(0,1)}
@@ -977,7 +1083,7 @@ function weather(scene,rand,uniforms){
     const mat=new THREE.ShaderMaterial({
       uniforms, transparent:true, blending:THREE.AdditiveBlending, depthWrite:false,
       vertexShader:`
-        uniform float clock, progress;
+        uniform float clock, progress, altitude;
         attribute float tip;
         varying float power;
         void main(){
@@ -990,25 +1096,27 @@ function weather(scene,rand,uniforms){
             p.x-=p.y*.16;
             power=(1.-tip)*(.16+seed*.26);
           `:`
-            p.y=mod(p.y+clock*(.36+seed*.53),12.);
-            p.x+=sin(clock*.75+p.z)*.67;
+            p.y=mod(p.y+clock*(.36+seed*.53)*${drift?'-2.6':weather==='fire'?'3.3':'1.'},12.);
+            p.x+=sin(clock*.75+p.z)*${drift?'1.45':'.67'};
             power=.55+.45*sin(seed*40.+clock*2.);
           `}
+          p.y+=altitude;
           vec4 mv=viewMatrix*vec4(p,1.);
           float z=-mv.z;
           power*=smoothstep(1.,4.,z)*(1.-smoothstep(13.,33.,z));
-          gl_PointSize=clamp((12.+39.*tip)/max(1.,z),1.,6.);
+          gl_PointSize=clamp((12.+39.*tip)/max(1.,z),1.,6.)*${drift?'1.52':'1.'};
           gl_Position=projectionMatrix*mv;
         }`,
       fragmentShader:`
         varying float power;
-        uniform float alert;
+        uniform float alert,districtId;
+        uniform vec3 particleColor;
         void main(){
           ${rain?`
             gl_FragColor=vec4(mix(vec3(.19,.33,.64),vec3(.61,.19,.27),alert),power);
           `:`
             float glow=clamp(1.-2.*distance(gl_PointCoord,vec2(.5)),0.,1.);
-            gl_FragColor=vec4(1.,.092,.008,power*glow);
+            gl_FragColor=vec4(districtId<.5?vec3(1.,.092,.008):particleColor,power*glow);
           `}
           #include <colorspace_fragment>
         }`
@@ -1019,26 +1127,32 @@ function weather(scene,rand,uniforms){
   }
 }
 
-export function createStreet(scene) {
+export function createStreet(scene,course) {
+  const palette=district(course)
   let seed=749
   function rand(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296}
-  const dusk=new THREE.Color('#222948'), danger=new THREE.Color('#561c35')
+  const dusk=new THREE.Color(palette.mist), danger=new THREE.Color('#561c35')
   scene.background=dusk.clone()
   scene.fog=new THREE.FogExp2(dusk,.0285)
-  const maps=storefronts(rand)
+  const maps=storefronts(rand,palette)
   const uniforms={
     grain:{value:noiseMap(rand)}, reflection:{value:maps.reflection},
     impact:{value:new THREE.Vector3()},paving:{value:paving(rand)},
+    goal:{value:course?.goal??160}, districtId:{value:palette.index},floorHeight:{value:0},altitude:{value:0},
+    moonColor:{value:new THREE.Color(palette.moon)}, particleColor:{value:new THREE.Color(palette.ember)},
+    lowSky:{value:new THREE.Color(palette.horizon)}, highSky:{value:new THREE.Color(palette.night)},
     mist:{value:scene.fog.color}, alert:{value:0},clock:{value:0},progress:{value:0}
   }
   addSky(scene,uniforms)
   addRoad(scene,uniforms)
-  const sensors=architecture(scene,maps,rand,uniforms)
-  weather(scene,rand,uniforms)
+  const sensors=architecture(scene,maps,rand,uniforms,course,palette)
+  weather(scene,rand,uniforms,palette)
   return (dt,time,progress,alertLevel=0,light)=>{
     uniforms.impact.value.set(light?.x||0,-(light?.s??progress),light?.power||0)
     uniforms.clock.value=time
     uniforms.progress.value=progress
+    uniforms.floorHeight.value=course?.at(progress).y||0
+    uniforms.altitude.value=Math.max(0,uniforms.floorHeight.value-1)
     uniforms.alert.value=alertLevel
     scene.fog.color.copy(dusk).lerp(danger,alertLevel)
     sensors.opacity=.14+.74*alertLevel+.12*Math.sin(time*10)

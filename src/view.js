@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {createHero} from './hero.js';
 import {createStreet} from './street.js';
+import {createDeck} from './deck.js';
 import {createShade,createWatcher} from './oni.js';
 
 import {cpuRenderer} from './canvas.js';
@@ -62,7 +63,33 @@ export function prepare(){
   const gl=renderer(document.querySelector('#world'));
   const scene=new T.Scene(),cam=new T.PerspectiveCamera(54,1,.09,250);
   lights(scene);
-  const street=gl.play?()=>{}:createStreet(scene),watcher=createWatcher(),fx=effects(scene,!!gl.play,hero.root);
+  const watcher=createWatcher(),fx=effects(scene,!!gl.play,hero.root);
+  // Retain the renderer, character rig and effects between test runs. The
+  // city and track own their textures and can be unloaded independently.
+  let street,deck,loaded,city=[];
+  function load(course){
+    if(gl.play||loaded===course||(course.id&&loaded?.id===course.id))return;
+    const resources=new Set();
+    for(const item of city){
+      item.removeFromParent();
+      item.traverse(node=>{
+        if(node.geometry)resources.add(node.geometry);
+        if(node.isInstancedMesh)resources.add(node);
+        for(const mat of [node.material].flat())if(mat){
+          resources.add(mat);
+          for(const value of Object.values(mat))if(value?.isTexture)resources.add(value);
+          for(const u of Object.values(mat.uniforms||{}))if(u.value?.isTexture)resources.add(u.value);
+        }
+      });
+    }
+    for(const r of resources)r.dispose();
+    deck?.dispose();
+    const count=scene.children.length;
+    street=createStreet(scene,course);
+    city=scene.children.slice(count);
+    deck=createDeck(scene,course);
+    loaded=course;
+  }
   const wheel=createWheel(scene,!!gl.play),post=gl.play?null:createPost(gl);
   const mat=new T.MeshBasicMaterial({map:paintShadow(),transparent:true,depthWrite:false});
   const shadow=()=>{
@@ -102,34 +129,45 @@ export function prepare(){
       }
     }
     resize(gl,cam,quality);
-    const p=g.p;
+    const {p,course}=g;
+    load(course);
+    const road=course.at(p.s),floor=road.y;
+    const plane=(node,x,s,f,dy)=>{
+      node.position.set(x,f.y+dy,-s);
+      node.rotation.x=-Math.PI/2+Math.atan(f.slope);
+    };
     const reaction=['fall','down','rise'].includes(p.act);
     // Sample the pose once on the contact frame before holding it.
     const advance=prevMotion!==g.motion||(reaction&&!g.hitstop)||g.result==='win';
     const delta=advance?(g.hitstop?Math.max(dt,.038):dt):0;
     prevMotion=g.motion;
-    street(dt,g.time,p.s,g.warning,{x:p.x,s:p.s,power:g.impact});
-    hero.root.position.set(p.x,p.y,-p.s);
+    street?.(dt,g.time,p.s,g.warning,{x:p.x,s:p.s,power:g.impact});
+    deck?.update(g);
+    hero.root.position.set(p.x,p.y+floor,-p.s);
     const diff=p.face-hero.root.rotation.y;
     hero.root.rotation.y+=Math.atan2(Math.sin(diff),Math.cos(diff))*(1-Math.exp(-delta*26));
     hero.root.visible=true;
     hero.update(delta,{time:g.motion,speed:p.speed,action:p.act,phase:1-Math.max(0,p.left)/p.duration,combo:p.combo,air:p.y>.02,frozen:!advance});
-    blob.position.set(p.x,.031,-p.s);blob.scale.setScalar(1-p.y*.28+(reaction?.28:0));
+    plane(blob,p.x,p.s,road,.065);blob.scale.setScalar(1-p.y*.28+(reaction?.28:0));
     const scare=calm?0:Math.sin(Math.PI*g.catchTime/.86)**2;
-    watcher.root.position.set(p.x*.68+Math.sin(g.time*.53)*(1-scare)*1.6,4.22-1.17*scare,-p.s-18+scare*15.4);
+    const distance=18-scare*15.4, beyond=course.at(p.s+distance);
+    const hover=Math.max(beyond.y,floor+(course.at(p.s+5).y-floor)*.74);
+    watcher.root.position.set(p.x*.68+beyond.x*.32+Math.sin(g.time*.53)*(1-scare)*1.6,
+      4.22+hover-1.17*scare,-p.s-distance);
     watcher.update(dt,g.time,g.warning,g.watching);
     for(const [i,{shade,mark,danger,hpBar}] of mob.entries()){
       const e=g.enemies[i];
       shade.root.visible=mark.visible=!!e && e.dying<1;
       danger.visible=!!e?.wind&&!e.spent&&e.hp>0&&!g.result;hpBar.visible=false;
       if(!e)continue;
-      shade.root.position.set(e.x+e.hit*.035*Math.sin(g.motion*90),e.y,-e.s);
+      const ground=course.at(e.s);
+      shade.root.position.set(e.x+e.hit*.035*Math.sin(g.motion*90),ground.y+e.y,-e.s);
       shade.root.rotation.y=e.face;
       shade.update(delta,g.motion,{speed:e.speed,attack:e.wind,hit:e.hit,air:e.y>.04,strike:e.strike,dying:e.dying});
-      mark.position.set(e.x,.03,-e.s);mark.scale.setScalar(1-e.dying);
+      plane(mark,e.x,e.s,ground,.061);mark.scale.setScalar(1-e.dying);
       if(danger.visible){
         const attack=strikes[e.strike], progress=e.wind/attack.contact;
-        danger.position.set(e.x,.05,-e.s);danger.scale.setScalar(attack.reach);
+        plane(danger,e.x,e.s,ground,.124);danger.scale.setScalar(attack.reach);
         danger.material.color.set([0xff8a26,0xff3933,0xff2391][e.strike]);
         danger.material.opacity=.46+progress*.48;
         const pulse=danger.children[0];
@@ -139,7 +177,7 @@ export function prepare(){
       }
       if(Math.abs(e.s-p.s)<7 && e.hp>0 && !g.result){
         const leap=e.strike===2?.54*Math.sin(Math.PI*T.MathUtils.smoothstep(e.wind,.205,.665))*T.MathUtils.smoothstep(e.wind,0,.3828):0;
-        hpBar.visible=true;hpBar.position.set(e.x,e.y+2.18+leap,-e.s);
+        hpBar.visible=true;hpBar.position.set(e.x,ground.y+e.y+2.18+leap,-e.s);
         hpBar.children.forEach((c,j)=>{c.visible=j<e.hp;c.position.x=(j-(e.hp-1)/2)*.31});
       }
     }
@@ -152,10 +190,20 @@ export function prepare(){
     // Keep the full 5 m sweep in frame on a narrow phone.
     orbit=calm?(cam.aspect<.7?.65:0):ease(orbit,cam.aspect<.7 && (g.wheel>0||g.watching&&!g.spent&&!g.seen)?1:0,dt*6);
     const offset=(mobile?0:.42)+low*.86+finale*(won?-1.6:.96);
-    cam.position.set(ease(cam.position.x,p.x*.8+offset,dt*11)+rand()*s+kick*.025,
-      3.3+orbit*.66+p.y*.44+rand()*s-low*1.05-(won?.87:.24)*finale,
-      -p.s+5.4+(mobile?.7:0)+orbit*2.22-Math.abs(kick)*.19-finale*1.35);
-    cam.lookAt(p.x*(.7+orbit*.3)+kick*.2,1.2+p.y*.32-low*.63,-p.s-4.2+2.85*low+finale*.94);
+    const arm=5.4+(mobile?.7:0)+orbit*2.22-Math.abs(kick)*.19-finale*1.35;
+    const behind=course.at(p.s-arm),look=course.at(p.s+4.2);
+    // Follow the grade, with extra clearance for the camera on descents.
+    const climb=(look.y-floor)*.56;
+    const lift=Math.max(-climb,behind.y-floor-1.56+low*.9);
+    const shift=road.x*.2+T.MathUtils.clamp(behind.x-road.x,-1.1,1.1)*.55;
+    const desiredX=p.x*.8+shift+offset;
+    const safeX=behind.width/2-.24;
+    const trackX=course.id===1?desiredX:T.MathUtils.clamp(desiredX,behind.x-safeX,behind.x+safeX);
+    cam.position.set((dt?ease(cam.position.x,trackX,dt*11):trackX)+rand()*s+kick*.025,
+      floor+lift+3.3+orbit*.66+p.y*.44+rand()*s-low*1.05-(won?.87:.24)*finale,
+      -p.s+arm);
+    cam.lookAt(p.x*(.7+orbit*.3)+road.x*(.3-orbit*.3)+(look.x-road.x)*.42+kick*.2,
+      floor+1.2-lift*.65+p.y*.32-low*.63,-p.s-4.2+2.85*low+finale*.94);
     cam.rotateZ(kick*.024+low*.037);
     const fov=ease(cam.fov,(mobile?63:54)+orbit*6+(calm?0:dash*8-g.warning*2-Math.abs(kick)*4-g.slow*9),dt*10);
     if(Math.abs(fov-cam.fov)>.01){cam.fov=fov;cam.updateProjectionMatrix()}
